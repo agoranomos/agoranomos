@@ -191,9 +191,9 @@ The load of Meta signs in with the token of a system user of the business portfo
 
 | Setting | Default | What it does |
 |---|---|---|
-| `META_ADS_ACCESS_TOKEN` | empty | The token of the system user, with the permission `ads_read`. It reads every ad account that is assigned to the system user, so keep it as you keep the other secrets of `.env`. A load without it fails with a line that says so. `preflight` stops on a value with a space, a quote or an angle bracket. |
+| `META_ADS_ACCESS_TOKEN` | empty | The token of the system user, with the permission `ads_read`. It reads every ad account that is assigned to the system user, so keep it as you keep the other secrets of `.env`. A load without it fails with a line that says so. `preflight` stops on a value that is not one word of printable ASCII without spaces, quotes or angle brackets, the form that the load takes. |
 | `META_ADS_APP_ID` | empty | The App ID of the app of the portfolio, digits, for a token that expires in 60 days; empty for a token that never expires. `preflight` stops on another value, and when it is set without `META_ADS_APP_SECRET`. |
-| `META_ADS_APP_SECRET` | empty | The App Secret of the same app, for a token that expires; empty otherwise. With it, every call carries `appsecret_proof`, and each load refreshes the token once it is 30 days old and keeps the new one in the Airflow Variable `agoranomos_meta_ads_token` ([A token that expires](../how-to/connect-meta.md#a-token-that-expires)). `preflight` stops when it is set without `META_ADS_APP_ID` or without the token. |
+| `META_ADS_APP_SECRET` | empty | The App Secret of the same app, for a token that expires; empty otherwise. With it, every call carries `appsecret_proof`, and each load refreshes the token once it is 30 days old and keeps the new one in the Airflow Variable `agoranomos_meta_ads_token`, which a load without it deletes ([A token that expires](../how-to/connect-meta.md#a-token-that-expires)). `preflight` stops on a value of another form than the token's, and when it is set without `META_ADS_APP_ID` or without the token. |
 
 ## TikTok
 
