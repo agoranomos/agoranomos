@@ -197,8 +197,8 @@ def test_airflow_has_the_pinned_packages(service):
 
 
 # The packages of Airflow's environment that neither the constraints of the base image nor
-# airflow/requirements.txt pin: Airflow itself, which the base image installs, and pip.
-UNPINNED = {"apache-airflow", "apache-airflow-core", "apache-airflow-task-sdk", "pip"}
+# airflow/requirements.txt pin: Airflow itself, which the base image installs.
+UNPINNED = {"apache-airflow", "apache-airflow-core", "apache-airflow-task-sdk"}
 # The names of the installed packages and of the packages that the constraints pin, normalized as
 # pip compares them.
 ENVIRONMENT_PROBE = """
@@ -223,6 +223,73 @@ def test_every_package_of_airflow_is_pinned(service):
     ours = {re.sub(r"[-_.]+", "-", name) for name in pinned("requirements.txt")}
     open_ = set(found["installed"]) - set(found["constrained"]) - ours - UNPINNED
     assert not open_, f"pinned by neither the constraints nor requirements.txt: {sorted(open_)}"
+
+
+# The requirements that the installed distributions declare for the packages named in its
+# arguments, and that the installed version of such a package does not meet. pip check skips a
+# requirement behind an extra, such as litellm<1.86.0 of google-cloud-aiplatform[evaluation], so
+# the probe evaluates each marker for every extra that an installed distribution asks of the one
+# that declares it, to a fixed point. It prints names, versions and ranges.
+RANGES_PROBE = """
+import importlib.metadata as m, json, sys
+
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
+
+targets = {canonicalize_name(name) for name in sys.argv[1:]}
+dists = {}
+for dist in m.distributions():
+    dists.setdefault(canonicalize_name(dist.metadata["Name"]), dist)
+
+
+def requirements(dist):
+    for raw in dist.requires or []:
+        try:
+            yield Requirement(raw)
+        except InvalidRequirement:
+            continue
+
+
+def applies(requirement, extras):
+    marker = requirement.marker
+    return marker is None or any(marker.evaluate({"extra": extra}) for extra in extras)
+
+
+extras = {name: {""} for name in dists}
+changed = True
+while changed:
+    changed = False
+    for name, dist in dists.items():
+        for requirement in requirements(dist):
+            other = canonicalize_name(requirement.name)
+            if other in dists and applies(requirement, extras[name]):
+                asked = {canonicalize_name(extra) for extra in requirement.extras}
+                if not asked <= extras[other]:
+                    extras[other] |= asked
+                    changed = True
+
+found = []
+for name, dist in dists.items():
+    for requirement in requirements(dist):
+        other = canonicalize_name(requirement.name)
+        if other in targets and other in dists and applies(requirement, extras[name]):
+            version = dists[other].version
+            if not requirement.specifier.contains(version, prereleases=True):
+                found.append(f"{name} {dist.version} asks {requirement}; {other} is {version}")
+print(json.dumps(sorted(found)))
+"""
+
+
+@pytest.mark.parametrize("service", USERS)
+def test_the_pins_above_the_constraints_stay_in_the_declared_ranges(service):
+    # The packages that airflow/Dockerfile takes out of the constraints, and pip, which they leave
+    # open, move past the versions that the base image was resolved with. Only these are checked,
+    # so that a range that the base image itself does not meet leaves this test alone.
+    dockerfile = (REPO_ROOT / "airflow" / "Dockerfile").read_text(encoding="utf-8")
+    names = [*re.findall(r"-e '\^([a-z0-9-]+)=='", dockerfile), "pip"]
+    result = compose("exec", "-T", service, "python", "-c", RANGES_PROBE, *names)
+    found = json.loads(result.stdout)
+    assert not found, found
 
 
 @pytest.mark.parametrize("service", USERS)

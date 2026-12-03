@@ -583,6 +583,16 @@ def credentials(monkeypatch):
     monkeypatch.setenv("DBT_ENV_SECRET_WAREHOUSE_PASSWORD", "made-up-password")
 
 
+@pytest.fixture(autouse=True)
+def ample_disk(monkeypatch):
+    # The check of the disk reads the free space of the folder of the logs, here a temporary folder
+    # on the disk of the machine that runs the tests. They give it a terabyte free, so that what
+    # they find does not depend on that machine, which can have less than 10 GiB free; a test of a
+    # low disk sets its own.
+    disk = types.SimpleNamespace(free=1024**4)
+    monkeypatch.setattr(watcher.shutil, "disk_usage", lambda path: disk)
+
+
 def run(warehouse, tmp_path, outcome=True, sent=None, airflow=None):
     def sender(title, body, kind):
         if sent is not None:
