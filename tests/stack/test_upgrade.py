@@ -268,6 +268,11 @@ def unanswered(metabase_url, session, board: dict[str, Any]) -> list[str]:
     return failed
 
 
+def moment(value: str) -> float:
+    """A time of the API of Airflow, in seconds."""
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
 def started(run: dict[str, Any]) -> float:
     """When a run of a DAG started, or was to run when it has not started yet, in seconds."""
     moment = run.get("start_date") or run["run_after"]
@@ -741,7 +746,8 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
     counts = warehouse_output(
         env,
         "SELECT concat_ws('|', airflow_dag_id, count(DISTINCT airflow_run_id)) "
-        "FROM ops.ops_transform_nodes WHERE airflow_dag_id IS NOT NULL GROUP BY 1 ORDER BY 1",
+        "FROM ops.ops_transform_nodes WHERE airflow_dag_id IS NOT NULL "
+        "GROUP BY airflow_dag_id ORDER BY airflow_dag_id",
     )
     runs = dict(line.split("|") for line in counts.splitlines())
     assert int(runs.get(TRANSFORM, "0")) >= 1, runs
@@ -772,8 +778,11 @@ def test_the_transform_of_the_release_stays_stale_and_paused_with_its_runs(airfl
         message=f"the DAG processor did not mark {EARLIER_TRANSFORM} stale",
     )
     assert earlier()["is_paused"] is True
+    # No run was made after the upgrade began. A run that the release made before it, as on an
+    # event of its short cycle, can start or end after the record of the first step.
     runs = dag_runs(airflow_url, token, EARLIER_TRANSFORM, 50)
-    assert [r["dag_run_id"] for r in runs if started(r) >= since] == []
+    made = [r["dag_run_id"] for r in runs if moment(r["run_after"]) >= since]
+    assert made == []
     assert [r for r in runs if r["state"] == "success"], "the runs of the release are gone"
     # The list of DAGs, as the Airflow UI asks for it, names the new DAG and not the earlier one.
     status, body = api(airflow_url, token, "GET", "/api/v2/dags?dag_id_pattern=transform&limit=100")
