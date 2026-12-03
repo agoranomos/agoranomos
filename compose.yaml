@@ -775,14 +775,6 @@ services:
     tmpfs:
       - /tmp
     network_mode: none
-    # It needs nothing of airflow-init, and waits for it only so that the two never run at once,
-    # nor the three with marts-init: the largest group of one-shot jobs that can run at the same
-    # time, which the memory budget counts, is then two jobs of 384 MiB (ADR-0048). The Airflow
-    # services that read the manifest wait for both already, and metabase-init waits for Metabase,
-    # which becomes healthy after both have ended, so a first start takes no longer.
-    depends_on:
-      airflow-init:
-        condition: service_completed_successfully
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     logging: *logging
@@ -829,8 +821,16 @@ services:
     tmpfs:
       - /tmp
     networks: [data]
+    # It needs nothing of metadata-export, and waits for it for two reasons. The two never run at
+    # once, nor the three with airflow-init, so the largest group of one-shot jobs that can run at
+    # the same time, which the memory budget counts, is two jobs of 384 MiB (ADR-0048). And the
+    # path of Metabase, metabase-init after metadata-export and marts-init, stays free of Airflow:
+    # in server mode a failed airflow-init leaves metabase-init and the proxy, and so the
+    # dashboards, as they are. metabase-init waited for both jobs already.
     depends_on:
       db-init:
+        condition: service_completed_successfully
+      metadata-export:
         condition: service_completed_successfully
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

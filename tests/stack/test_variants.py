@@ -589,9 +589,7 @@ def test_metadata_export_holds_no_secret_and_has_no_network(variant):
     assert service["security_opt"] == ["no-new-privileges:true"]
     assert service["entrypoint"] == ["python", "/opt/agoranomos/metabase/metadata.py", "export"]
     assert service["tmpfs"] == ["/tmp"]  # noqa: S108 (a tmpfs in the container, for dbt)
-    # It waits for airflow-init only so that the two never run at once (ADR-0048).
-    conditions = {name: needed["condition"] for name, needed in service["depends_on"].items()}
-    assert conditions == {"airflow-init": "service_completed_successfully"}
+    assert "depends_on" not in service
     mounts = {(m["source"], m["target"], bool(m.get("read_only"))) for m in service["volumes"]}
     assert mounts == {
         (str(REPO_ROOT / "dbt"), "/opt/agoranomos/dbt", True),
@@ -623,8 +621,13 @@ def test_marts_init_reaches_the_warehouse_alone_and_holds_one_secret(env, varian
         "/opt/airflow/dbt_venv/bin/python",
         "/opt/agoranomos/metabase/marts_init.py",
     ]
+    # It waits for metadata-export only so that the two never run at once (ADR-0048), which
+    # keeps the path of Metabase free of airflow-init.
     conditions = {name: needed["condition"] for name, needed in service["depends_on"].items()}
-    assert conditions == {"db-init": "service_completed_successfully"}
+    assert conditions == {
+        "db-init": "service_completed_successfully",
+        "metadata-export": "service_completed_successfully",
+    }
     mounts = {(m["source"], m["target"], bool(m.get("read_only"))) for m in service["volumes"]}
     assert mounts == {
         (str(REPO_ROOT / "dbt"), "/opt/agoranomos/dbt", True),
