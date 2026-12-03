@@ -3988,8 +3988,10 @@ def test_a_stack_that_does_not_start_after_the_restore_says_that_the_databases_a
     assert message in result.stderr
     assert (
         f"restore stopped. Restored from {BACKUP}: warehouse airflow metabase, all of them; the "
-        "stack did not come up. ./agoranomos status and ./agoranomos logs <service> show why, "
-        "and ./agoranomos up starts it again"
+        "stack did not come up. ./agoranomos status and ./agoranomos logs <service> show why. If "
+        "db-init stopped on a migration that this checkout does not have, a newer release took the "
+        "backup: check out that release, then run ./agoranomos up. Otherwise "
+        "fix the cause that they show, then run ./agoranomos up"
     ) in result.stderr
 
 
