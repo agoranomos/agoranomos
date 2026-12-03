@@ -32,6 +32,13 @@ another load starts. The failed advertiser then holds up no other: the portions 
 and its quarter comes again once the other advertisers hold their history and a load of its usual
 window has loaded it since (agoranomos_pipelines/history.py, failures). Ops shows the progress
 (ops.ops_history).
+
+A portion whose data fails a check of quarantine of the transform, such as G0a with totals_differ,
+stays pinned and holds its advertisers in quarantine with every later load of them, and no daily
+window reads its days again. The plan takes such a portion once more, before the next quarter, so
+that its newer load replaces the held one and takes the advertiser out of quarantine when it passes,
+and leaves the advertiser to a person when that load is held too (agoranomos_pipelines/history.py,
+held_again): for that it reads core.loads and the journal core.account_quarantine as transformer.
 """
 
 from __future__ import annotations
@@ -54,11 +61,14 @@ LOAD = "agoranomos_tiktok_ads_daily"
 @task.short_circuit(task_id="plan")
 def plan() -> dict | None:
     # dlt is imported here and not at the top: the DAG processor parses this file often.
-    from agoranomos_pipelines import loads, tiktok_ads
+    from agoranomos_pipelines import loads, maintenance, tiktok_ads
 
     # Should anything write the password of the loader into the log, Airflow shows ***. The plan
     # reads no token of TikTok.
     mask_secret(loads.credentials()["password"])
+    # The plan reads the journal of the quarantine as transformer (history.py),
+    # whose password Airflow shows as *** too.
+    mask_secret(maintenance.transformer_credentials()["password"])
     context = get_current_context()
     # A run of the load that is queued or running, of the history or the scheduled one, ends
     # first, and the transform that takes it starts the plan again.
