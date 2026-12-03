@@ -229,17 +229,14 @@ class Airflow:
 
 def test_a_short_cycle_is_off_while_paused_and_held_while_its_daily_load_runs():
     airflow = Airflow(paused={"agoranomos_meta_ads_intraday"}, busy={"agoranomos_google_ads_daily"})
-    states = watcher.cycle_states(
-        ["google_ads", "meta_ads", "tiktok_ads", "demo_search", "a_source_of_a_deployment"],
-        airflow,
-    )
+    states = watcher.cycle_states(airflow)
     assert states == {
         "demo_search": watcher.ON,
         "google_ads": watcher.HELD,
         "meta_ads": watcher.OFF,
         "tiktok_ads": watcher.ON,
     }
-    # Both questions for each cycle, so that a stack whose cycles are paused asks both too.
+    # Both questions for every cycle, so that a stack whose cycles are paused asks both too.
     assert len(airflow.asked) == 8
 
 
@@ -261,15 +258,15 @@ def test_the_task_asks_airflow_through_its_task_instance():
 LIMIT = timedelta(hours=7)
 
 
-def loads(platform="google_ads", whole=NOW - DAY, last=NOW - timedelta(hours=8)):
+def loads(platform="google_ads", whole=NOW - DAY, last=NOW - timedelta(hours=8), listed=True):
     """A row of ops.ops_loads as INTRADAY_SQL reads it."""
-    return (platform, "1234567890", whole, last)
+    return (platform, "1234567890", whole, last, listed)
 
 
-def test_the_check_of_the_short_cycles_reads_the_accounts_of_the_settings_with_one_of_its_loads():
-    # The query runs as it is on a stand-in of ops.ops_loads in SQLite: an account without a load
-    # of the kind intraday, and one that the settings no longer name, are left out; a source of
-    # the rates has no value of is_in_settings, and no such load either.
+def test_the_check_of_the_short_cycles_reads_the_accounts_of_their_sources():
+    # The query runs as it is on a stand-in of ops.ops_loads in SQLite: the accounts of the sources
+    # of the short cycles, with or without a load of the kind intraday and in the settings or not,
+    # and not a source of the rates.
     db = sqlite3.connect(":memory:")
     db.execute("ATTACH DATABASE ':memory:' AS ops")
     db.execute(
@@ -286,7 +283,13 @@ def test_the_check_of_the_short_cycles_reads_the_accounts_of_the_settings_with_o
         ],
     )
     rows = db.execute(watcher.INTRADAY_SQL).fetchall()
-    assert rows == [("google_ads", "1234567890", "2026-11-07 10:40", "2026-11-07 07:30")]
+    assert [row[:2] for row in rows] == [
+        ("google_ads", "1234567890"),
+        ("google_ads", "1234567891"),
+        ("meta_ads", "1234567892"),
+    ]
+    [listed] = re.findall(r"WHERE platform IN \((.*)\)", watcher.INTRADAY_SQL)
+    assert set(re.findall(r"'(\w+)'", listed)) == set(watcher.SHORT_CYCLES)
 
 
 def test_an_account_of_a_cycle_that_is_on_with_no_load_for_the_limit_is_a_problem():
@@ -304,6 +307,9 @@ def test_an_account_of_a_cycle_that_is_on_with_no_load_for_the_limit_is_a_proble
     # A whole load that ended since, as a daily load that held the pool for hours, counts.
     after_a_daily_load = loads(whole=NOW - timedelta(hours=2))
     assert watcher.intraday_problems([after_a_daily_load], on, [], LIMIT, NOW) == []
+    # An account that the settings no longer name, and one with no load of the kind intraday.
+    unlisted, never = loads(listed=False), loads(last=None)
+    assert watcher.intraday_problems([unlisted, never], on, [], LIMIT, NOW) == []
 
 
 def test_a_cycle_that_is_paused_or_unknown_is_no_problem_and_one_that_is_held_keeps_its_rows():
@@ -317,6 +323,34 @@ def test_a_cycle_that_is_paused_or_unknown_is_no_problem_and_one_that_is_held_ke
     ]
     found = watcher.intraday_problems(old, states, held, LIMIT, NOW)
     assert [(p.subject, p.since) for p in found] == [("meta_ads 1234567890", NOW - DAY)]
+
+
+def open_row(subject="google_ads 1234567890"):
+    return watcher.Row("intraday", subject, "intraday_stopped", NOW - 20 * DAY, NOW - DAY, None)
+
+
+@pytest.mark.parametrize(
+    ("rows", "states", "stays"),
+    [
+        # The maintenance deleted the last load of the kind intraday from the journal after 14
+        # days, and the cycle is still on: the problem stays, with no false recovery.
+        ([loads(last=None)], {"google_ads": watcher.ON}, True),
+        # Every account of the source dropped out of ops.ops_loads: the state of its cycle still
+        # counts, as Airflow is asked for every cycle.
+        ([], {"google_ads": watcher.ON}, True),
+        # The cycle is paused, or the account left the settings: the problem goes.
+        ([loads(last=None)], {"google_ads": watcher.OFF}, False),
+        ([loads(last=None, listed=False)], {"google_ads": watcher.ON}, False),
+        # A load of the current day came again.
+        ([loads(last=NOW - timedelta(hours=1))], {"google_ads": watcher.ON}, False),
+    ],
+)
+def test_an_open_problem_of_a_cycle_goes_only_with_a_load_a_pause_or_the_settings(
+    rows, states, stays
+):
+    held = open_row()
+    found = watcher.intraday_problems(rows, states, [held], LIMIT, NOW)
+    assert [(p.key, p.since) for p in found] == ([(held.key, held.since)] if stays else [])
 
 
 def status(**fields):
@@ -668,6 +702,24 @@ def test_a_short_cycle_that_stops_is_named_kept_while_held_and_gone_once_paused(
     assert warehouse.state == {}
 
 
+def test_a_cycle_that_stays_stopped_past_the_journal_sends_no_recovery(
+    credentials, tmp_path, every_three_hours
+):
+    # The problem was named; 14 days later the maintenance deleted the last load of the kind
+    # intraday of the account from the journal, and the cycle is still on: no message.
+    warehouse = Warehouse(loads=[loads("demo_search")])
+    sent = []
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow())
+    warehouse.loads = [loads("demo_search", last=None)]
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow())
+    assert len(sent) == 1
+    assert ("intraday", "demo_search 1234567890", "intraday_stopped") in warehouse.state
+    # The account leaves the settings: the problem is gone.
+    warehouse.loads = [loads("demo_search", last=None, listed=False)]
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow())
+    assert sent[-1][0] == "agoranomos: 1 problem gone"
+
+
 def test_without_airflow_or_a_period_the_short_cycles_are_not_checked(
     credentials, tmp_path, every_three_hours, monkeypatch
 ):
@@ -679,11 +731,13 @@ def test_without_airflow_or_a_period_the_short_cycles_are_not_checked(
     run(warehouse, tmp_path, sent=sent)
     assert held in warehouse.state
     assert watcher.INTRADAY_SQL not in warehouse.statements
-    # With AGORANOMOS_INTRADAY_HOURS=0 there is no cycle to check, and the problem is gone.
+    # With AGORANOMOS_INTRADAY_HOURS=0 there is no cycle to check, and the problem is gone;
+    # Airflow is still asked for every cycle, as on the stacks of CI, which run with 0.
     monkeypatch.setenv("AGORANOMOS_INTRADAY_HOURS", "0")
     airflow = Airflow()
     run(warehouse, tmp_path, sent=sent, airflow=airflow)
-    assert airflow.asked == []
+    assert len(airflow.asked) == 2 * len(watcher.SHORT_CYCLES)
+    assert watcher.INTRADAY_SQL not in warehouse.statements
     assert sent[-1][0] == "agoranomos: 1 problem gone"
 
 

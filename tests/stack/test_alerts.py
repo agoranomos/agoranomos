@@ -1,7 +1,7 @@
 """The alerts through Apprise on a running stack (ADR-0045): the listener of the plugin
 agoranomos_alerts in the scheduler sends one for a run of a DAG whose task the kernel killed, and
 the DAG agoranomos_watcher one for an account in quarantine and another when it is back, in both
-variants of Airflow, and asks Airflow about the short cycle of the demo; the backup service
+variants of Airflow, and asks Airflow about every short cycle; the backup service
 publishes the status of the backups that the watcher reads; and no log holds an address.
 
 The tests need AGORANOMOS_ALERT_URLS in .env set to one local address of the JSON service of
@@ -24,6 +24,7 @@ The assertions print codes, IDs, titles and the lines of the messages, never an 
 """
 
 import json
+import re
 import secrets
 import time
 
@@ -258,27 +259,26 @@ def test_the_watcher_keeps_its_state_where_metabase_and_mcp_read_nothing(env, qu
     assert grants == "transformer|false|false"
 
 
-def test_the_watcher_asks_airflow_about_the_short_cycle_of_the_demo(
-    env, airflow_url, token, quarantine
-):
-    # The accounts of demo_search have loads of the kind intraday since the first start, whose
-    # demo-init unpaused the short cycle, and the tests keep it paused (conftest.py): the check of
-    # the short cycles reads them as transformer, asks Airflow, through the task instance of its
-    # run, whether the DAG of the cycle is paused and whether the history of the demo runs, and
-    # names no problem of them (ADR-0051).
-    if not DEMO:
-        pytest.skip("the demo is off: no short cycle has loaded")
-    if (env.get("AGORANOMOS_INTRADAY_HOURS") or "3") == "0":
-        pytest.skip("AGORANOMOS_INTRADAY_HOURS is 0: the watcher checks no short cycle")
-    text = warehouse_output(env, watcher.INTRADAY_SQL, "transformer")
-    platforms = {line.split("|")[0] for line in text.splitlines()}
-    if not platforms:
-        pytest.skip("no account has a load of the kind intraday in its journal")
-    assert platforms == {"demo_search"}, text
-    for run in quarantine["runs"]:
-        [instance] = task_instances(airflow_url, token, run)
-        log = "\n".join(task_log(airflow_url, token, instance))
-        assert "The short cycle of demo_search is paused" in log
+def test_the_watcher_asks_airflow_about_every_short_cycle(env, airflow_url, token):
+    # Each run of the watcher asks Airflow, through the task instance of its run, whether the DAG
+    # of each short cycle is paused and whether the DAG that it waits for has a run queued or
+    # running, with any AGORANOMOS_INTRADAY_HOURS, the 0 of the Stack workflow too (ADR-0051), and
+    # logs their states: an Airflow whose API of the execution of tasks changed fails the run. The
+    # tests keep the cycle of the demo paused (conftest.py), and the others start paused, so no
+    # problem of a short cycle is open.
+    wait_for_dag(airflow_url, token, WATCHER)
+    run = watch(airflow_url, token)
+    [instance] = task_instances(airflow_url, token, run)
+    log = "\n".join(task_log(airflow_url, token, instance))
+    [line] = re.findall(r"The short cycles: ([a-z_ ,]+)", log)
+    states = dict(item.split(" ") for item in line.split(", "))
+    assert set(states) == set(watcher.SHORT_CYCLES), line
+    assert set(states.values()) <= {watcher.ON, watcher.OFF, watcher.HELD}, line
+    if DEMO:
+        assert states["demo_search"] == watcher.OFF, line
+    if warehouse_output(env, "SELECT to_regclass('ops.ops_loads') IS NOT NULL") == "t":
+        # The query of the check, as transformer, on the view that the transform built.
+        warehouse_output(env, watcher.INTRADAY_SQL, "transformer")
     held = warehouse_output(
         env, "SELECT count(*) FROM ops.alert_state WHERE kind = 'intraday'", "transformer"
     )

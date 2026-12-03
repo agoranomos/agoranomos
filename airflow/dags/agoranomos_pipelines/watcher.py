@@ -21,14 +21,18 @@ the alerts that it sends of it through Apprise (ADR-0045):
   hour for a run to end, so that one run that ends without a load, as one that waited longer than
   the period, is no problem, and two in a row are (intraday_stopped). The late check leaves the
   loads of the kind intraday out, so a short cycle that stops while the daily loads go on is seen
-  here alone. A cycle is on while its DAG is unpaused and the account has a load of the kind
-  intraday in the journal, which the maintenance keeps 14 days; with AGORANOMOS_INTRADAY_HOURS=0,
-  or a paused DAG, nothing is checked, and an account that the settings of the model no longer
-  name is left out, as by the late check. While the DAG whose runs the cycle waits for, the daily
-  load or the history of the demo, has a run queued or running, the cycle skips its runs on
-  purpose: the problems of its accounts stay as they were, and a whole load that ends counts as a
-  load, so that the cycle has its period again after it. The card Last load of each account of the
-  Ops collection shows the last load of the kind intraday of each account;
+  here alone. A cycle is on while its DAG is unpaused, and an account counts once it has a load of
+  the kind intraday in the journal and the settings of the model name it, as for the late check.
+  An open problem stays while its cycle is on and the settings name the account, also once the
+  maintenance has deleted the last load of the kind intraday of the account from the journal,
+  after 14 days: it goes when a load of the current day comes again, when the cycle is paused or
+  AGORANOMOS_INTRADAY_HOURS is 0, or when the account leaves the settings. While the DAG whose runs
+  the cycle waits for, the daily load or the history of the demo, has a run queued or running, the
+  cycle skips its runs on purpose: the problems of its accounts stay as they were, and a whole load
+  that ends counts as a load, so that the cycle has its period again after it. Each run asks
+  Airflow for the state of every cycle of SHORT_CYCLES, with any period, and logs it, so that a run
+  with no cycle on asks what a run with one on asks. The card Last load of each account of the Ops
+  collection shows the last load of the kind intraday of each account;
 - backup: the status that the backup service of the ops profile publishes in the volume
   backup-status, as its health check judges it: backup_failed when its last run failed, and
   backup_late when its last good backup is more than 26 hours old, or there is none 26 hours after
@@ -268,18 +272,19 @@ def intraday_limit(hours: int, backup: Iterable[int] | None = None) -> timedelta
     return timedelta(hours=2 * gap) + CYCLE_RUN
 
 
-def cycle_states(sources: Iterable[str], airflow: Any) -> dict[str, str]:
-    """The state of the short cycle of each source that SHORT_CYCLES names: OFF while its DAG is
-    paused, HELD while the DAG that it waits for has a run queued or running, and ON otherwise.
-    airflow answers is_paused and is_busy for a DAG; both are asked for each, so that a run on a
-    stack whose cycle is paused also asks Airflow what a run of one that is on asks."""
+def cycle_states(airflow: Any) -> dict[str, str]:
+    """The state of the short cycle of each source of SHORT_CYCLES: OFF while its DAG is paused,
+    HELD while the DAG that it waits for has a run queued or running, and ON otherwise. airflow
+    answers is_paused and is_busy for a DAG; both are asked for every cycle, so that a run whose
+    cycles are paused, as on a stack with AGORANOMOS_INTRADAY_HOURS=0, asks Airflow what a run with
+    a cycle that is on asks."""
     states = {}
-    for source in sorted(set(sources) & set(SHORT_CYCLES)):
-        cycle, waits_for = SHORT_CYCLES[source]
+    for source, (cycle, waits_for) in sorted(SHORT_CYCLES.items()):
         paused, busy = airflow.is_paused(cycle), airflow.is_busy(waits_for)
         states[source] = OFF if paused else HELD if busy else ON
-        if states[source] != ON:
-            log.info("The short cycle of %s is %s", source, "paused" if paused else "held")
+    log.info(
+        "The short cycles: %s", ", ".join(f"{source} {state}" for source, state in states.items())
+    )
     return states
 
 
@@ -290,25 +295,34 @@ def intraday_problems(
     limit: timedelta,
     now: datetime,
 ) -> list[Problem]:
-    """The accounts whose short cycle has stopped, among the rows (platform, account_id, last whole
-    load, last load of the kind intraday) of the accounts with a load of the kind intraday: those of
-    a cycle that is on whose last load is older than limit, and, for a cycle that is held, the
-    problems that the rows of ops.alert_state, held, hold of its accounts and that have not gone
-    away, as they were."""
+    """The accounts whose short cycle has stopped, from the rows (platform, account_id, last whole
+    load, last load of the kind intraday, is_in_settings) of the accounts of the sources of the
+    cycles, the states of the cycles, and the rows of ops.alert_state, held:
+    - an account of a cycle that is on, with a load of the kind intraday, that the settings name,
+      whose last load is older than limit;
+    - an open problem, as it was, of a cycle that is held, or of a cycle that is on whose account
+      has no load of the kind intraday any more, as the maintenance deletes it after 14 days, while
+      the settings name the account: only a load of the current day, a pause of the cycle or the
+      account leaving the settings makes it go."""
     from agoranomos_alerts import moment
 
+    accounts = {}
     found = []
-    for platform, account_id, last_whole, last_intraday in rows:
-        if states.get(str(platform)) != ON or last_intraday is None:
+    for platform, account_id, last_whole, last_intraday, in_settings in rows:
+        subject = account_subject(platform, account_id)
+        accounts[subject] = (last_intraday, in_settings)
+        if states.get(str(platform)) != ON or last_intraday is None or in_settings is False:
             continue
         last = max(when for when in (last_whole, last_intraday) if when is not None)
         if now - last > limit:
             detail = f"last load of the current day {moment(last_intraday)}"
-            subject = account_subject(platform, account_id)
             found.append(Problem("intraday", subject, "intraday_stopped", now, detail))
     for row in held:
-        source = row.subject.split(" ", 1)[0]
-        if row.kind == "intraday" and row.recovered_at is None and states.get(source) == HELD:
+        if row.kind != "intraday" or row.recovered_at is not None:
+            continue
+        state = states.get(row.subject.split(" ", 1)[0])
+        last_intraday, in_settings = accounts.get(row.subject, (None, None))
+        if state == HELD or (state == ON and last_intraday is None and in_settings is not False):
             found.append(Problem(row.kind, row.subject, row.reason, row.since, row.detail))
     return found
 
@@ -501,22 +515,25 @@ LATE_SQL = (
     " WHERE l.outcome = 'loaded' AND l.kind <> 'intraday' AND coalesce(a.is_active, true)"
     " GROUP BY l.source, l.account_id, a.time_zone"
 )
-# The accounts with a load of the kind intraday in the journal of their source, with their last
-# whole load and their last load of the kind intraday, but those that the settings of the model no
-# longer name, as the card Late accounts leaves them out (metabase/ops.py).
+# The accounts of the sources of the short cycles, with their last whole load, their last load of
+# the kind intraday, and whether the settings of the model name them, which the card Late accounts
+# reads too (metabase/ops.py): the sources of SHORT_CYCLES, which tests/unit/test_watcher.py
+# compares.
 INTRADAY_SQL = (
-    "SELECT platform, account_id, last_loaded_at, last_intraday_at FROM ops.ops_loads"
-    " WHERE last_intraday_at IS NOT NULL AND is_in_settings IS NOT FALSE"
+    "SELECT platform, account_id, last_loaded_at, last_intraday_at, is_in_settings"
+    " FROM ops.ops_loads"
+    " WHERE platform IN ('demo_search', 'google_ads', 'meta_ads', 'tiktok_ads')"
 )
 
 
 def short_cycle_problems(cursor: Any, airflow: Any, now: datetime) -> list[Problem]:
-    """The check of the short cycles: none with AGORANOMOS_INTRADAY_HOURS=0."""
+    """The check of the short cycles, which asks Airflow for their states with any period, and
+    finds none with AGORANOMOS_INTRADAY_HOURS=0."""
+    states = cycle_states(airflow)
     limit = intraday_limit(intraday.period())
     if limit is None:
         return []
     rows = rows_of(cursor, ("ops.ops_loads",), INTRADAY_SQL)
-    states = cycle_states((str(row[0]) for row in rows), airflow)
     return intraday_problems(rows, states, held_rows(cursor), limit, now)
 
 
