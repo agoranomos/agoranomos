@@ -94,8 +94,11 @@ models:
       currency from, so that its next load takes their history again, and not among those of the
       facts. A currency of which the core holds no rate names no such day, nor does a day that a
       load of the history of that source has covered since the first of those loads was pinned.
-      ./agoranomos status warns when a rate is late, when a day has no rate, and when a day is off
-      the file.
+      And whether the core takes a rate of the source, or its second leg, for the newest day of the
+      rates. ./agoranomos status warns when a rate is late, when a day has no rate, and when a day
+      is off the file; the Ops collection shows the rows, and the watcher sends an alert of a late
+      source in use whose loads are not late, and of days without a rate
+      (agoranomos_pipelines/watcher.py).
     columns:
       - name: reporting_currency
         description: '{{ doc("reporting_currency") }}'
@@ -116,6 +119,13 @@ models:
           Whether business_days_since_rate is more than 3: the loads of the rates brought no newer
           rate for more than 3 business days. Never for the source deployment, whose rates are
           not published.
+      - name: is_in_use
+        description: >-
+          Whether the core takes a rate of the source, or the second leg of a rate, for the newest
+          day of core.fx_rates_daily in the reporting currency: false for a source that serves
+          none of the currencies of the accounts on that day, as the ECB while the Bank of Italy
+          publishes each of them, whose last rate grows old while its loads go on; none for the
+          row without a source. The watcher sends an alert of a late source that is in use.
       - name: first_day_without_rate
         description: >-
           The first day, from the first day of the facts of the accounts of each currency but the
