@@ -589,7 +589,9 @@ def test_metadata_export_holds_no_secret_and_has_no_network(variant):
     assert service["security_opt"] == ["no-new-privileges:true"]
     assert service["entrypoint"] == ["python", "/opt/agoranomos/metabase/metadata.py", "export"]
     assert service["tmpfs"] == ["/tmp"]  # noqa: S108 (a tmpfs in the container, for dbt)
-    assert "depends_on" not in service
+    # It waits for airflow-init only so that the two never run at once (ADR-0048).
+    conditions = {name: needed["condition"] for name, needed in service["depends_on"].items()}
+    assert conditions == {"airflow-init": "service_completed_successfully"}
     mounts = {(m["source"], m["target"], bool(m.get("read_only"))) for m in service["volumes"]}
     assert mounts == {
         (str(REPO_ROOT / "dbt"), "/opt/agoranomos/dbt", True),
