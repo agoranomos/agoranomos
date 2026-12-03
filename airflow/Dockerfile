@@ -31,10 +31,10 @@ ENV AIRFLOW__COSMOS__ENABLE_CACHE_DBT_LS=False \
 # Airflow.
 # requirements.txt also pins the dependencies of dlt that the constraints leave open, and pip, which
 # they leave open too. A package pinned above the version of the constraints, for a security fix, has
-# its line taken out of them here with grep -v -e '^<name>==' before the copy goes to pip: dnspython,
-# litellm and soupsieve, as of Airflow 3.4.0.
+# its line taken out of them here with grep -v -e '^<name>==' before the copy goes to pip: dnspython
+# and soupsieve, as of Airflow 3.4.0.
 COPY requirements.txt /tmp/agoranomos/requirements.txt
-RUN grep -v -e '^dnspython==' -e '^litellm==' -e '^soupsieve==' "${HOME}/constraints.txt" \
+RUN grep -v -e '^dnspython==' -e '^soupsieve==' "${HOME}/constraints.txt" \
         > /tmp/constraints.txt \
     && pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" \
         -r /tmp/agoranomos/requirements.txt --constraint /tmp/constraints.txt \

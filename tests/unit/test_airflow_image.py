@@ -133,11 +133,11 @@ def test_the_image_starts_from_the_pinned_official_image():
 # airflow/requirements.txt pins them, so that every machine builds the same image.
 DLT_DEPENDENCIES = {"giturlparse", "pathvalidate", "requirements-parser", "semver", "simplejson"}
 # The packages pinned above the constraints of Airflow for a security fix, with the first version
-# that has it, as the constraints of Airflow 3.4.0 lack it: GHSA-vvf4-9x63-8xvv of dnspython,
-# GHSA-g5ff-637f-6q2m of litellm and GHSA-mmhr-3c5m-f64f of soupsieve.
+# that has it, as the constraints of Airflow 3.4.0 lack it: GHSA-vvf4-9x63-8xvv of dnspython and
+# GHSA-mmhr-3c5m-f64f of soupsieve. tests/stack/test_airflow_image.py checks that each stays in the
+# ranges that the installed packages declare for it.
 OVERRIDES: dict[str, tuple[int, ...]] = {
     "dnspython": (2, 9, 2),
-    "litellm": (1, 95, 0),
     "soupsieve": (4, 0),
 }
 # pip, which the constraints leave open, with the first version whose copies of msgpack and urllib3
