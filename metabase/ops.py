@@ -128,6 +128,7 @@ SEMANTIC_TYPES = {
     "resource_type": "type/Category",
     "test_type": "type/Category",
     "status": "type/Category",
+    "rate_source": "type/Source",
 }
 # The titles of the columns: the views of ops have no display names in Metabase, whose metadata of
 # the code covers the marts only (metadata.py).
