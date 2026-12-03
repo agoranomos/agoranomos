@@ -426,9 +426,14 @@ services:
         # marks it stale once the DAG processor finds its file gone; it schedules no stale DAG. It is
         # paused here, before the scheduler starts, so that no run of it starts on the events that
         # wait for it in the moments before the DAG processor marks it stale; the next load starts
-        # agoranomos_transform, whose pin takes every load that no run accepted. A start that finds
-        # it paused, or no such DAG, changes nothing and says nothing. v0.8.0, which updates from
-        # v0.7 only (ADR-0059), can leave this out.
+        # agoranomos_transform, whose pin takes every load that no run accepted. A run of it that the
+        # update cut off, as when its file left the checkout during the run, would stay queued or
+        # running for good, as Airflow examines no run of a stale DAG, and the home page of Airflow
+        # would count it: it ends here as failed, with its tasks that had started, and the tasks
+        # that had not are skipped. This sets the states in the database, as an admin's mark does,
+        # so no alert goes: the listener of the alerts hears only the scheduler. A start that finds
+        # no such DAG, or the DAG paused and no such run, changes nothing and says nothing. v0.8.0,
+        # which updates from v0.7 only (ADR-0059), can leave this out.
         import contextlib
         import io
 
@@ -439,6 +444,26 @@ services:
             main()
         if earlier in said.getvalue():
             print(f"Paused the DAG {earlier}, which agoranomos_transform replaces from v0.7.0")
+        from airflow.models.dagrun import DagRun
+        from airflow.utils.session import create_session
+        from airflow.utils.state import DagRunState, State, TaskInstanceState
+
+        with create_session() as session:
+            cut_off = [
+                run
+                for state in (DagRunState.QUEUED, DagRunState.RUNNING)
+                for run in DagRun.find(dag_id=earlier, state=state, session=session)
+            ]
+            for run in cut_off:
+                for instance in run.get_task_instances(session=session):
+                    if instance.state in (None, TaskInstanceState.SCHEDULED):
+                        instance.set_state(TaskInstanceState.SKIPPED, session=session)
+                    elif instance.state not in State.finished:
+                        instance.set_state(TaskInstanceState.FAILED, session=session)
+                run.set_state(DagRunState.FAILED)
+            ended = [run.run_id for run in cut_off]
+        for run_id in ended:
+            print(f"Marked the run {run_id} of the DAG {earlier} failed: the update cut it off")
         # The retention of this database (ADR-0044): the rows older than 90 days go on every start,
         # here, as a task has no access to the database of Airflow. No archive tables, which would
         # stay and grow the database. dag stays out of the tables, and no table of these brings it

@@ -273,6 +273,16 @@ def moment(value: str) -> float:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
 
 
+def new_stack_started(airflow_url: str, token: str) -> float:
+    """When the scheduler of the stack of the checkout started, in seconds: the newest job of a
+    scheduler that Airflow records. Nothing restarts the scheduler after ./agoranomos up."""
+    path = "/api/v2/jobs?job_type=SchedulerJob&order_by=-start_date&limit=1"
+    status, body = api(airflow_url, token, "GET", path)
+    assert status == 200, body
+    [job] = body["jobs"]
+    return moment(job["start_date"])
+
+
 def started(run: dict[str, Any]) -> float:
     """When a run of a DAG started, or was to run when it has not started yet, in seconds."""
     moment = run.get("start_date") or run["run_after"]
@@ -710,6 +720,16 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
         message="the runs of the transform that the upgrade started did not end",
     )
     transforms = [r for r in dag_runs(airflow_url, token, TRANSFORM, 50) if started(r) >= since]
+    # The stack of the release reads the DAG files of the checkout until up replaces it, and the
+    # file of the transform defines no DAG on its image, so the stack of the checkout made every
+    # run of agoranomos_transform.
+    first = new_stack_started(airflow_url, token)
+    early = [
+        (r["dag_run_id"], r["state"])
+        for r in dag_runs(airflow_url, token, TRANSFORM, 50)
+        if moment(r["run_after"]) < first
+    ]
+    assert early == [], "the stack of the release made runs of the transform of the checkout"
     if history or intraday:
         assert transforms, "no run of the transform after the loads of the upgrade"
     states = [(r["dag_id"], r["dag_run_id"], r["state"]) for r in history + intraday + transforms]
@@ -759,12 +779,13 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
 def test_the_transform_of_the_release_stays_stale_and_paused_with_its_runs(airflow_url, token):
     # The transform was agoranomos_demo_transform until v0.7.0. Its file is gone, so the DAG
     # processor marks the DAG stale, which Airflow schedules no more and leaves out of the list of
-    # DAGs; airflow-init paused it before the scheduler started. Its runs stay, and none started
-    # after the upgrade. A release from v0.7.0 on has no such DAG.
+    # DAGs; airflow-init paused it before the scheduler started, and ended as failed a run of it
+    # that the update cut off. Its runs stay, none is queued or running, and the stack of the
+    # checkout made none. A release from v0.7.0 on has no such DAG.
     status, _ = api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")
     if status == 404:
         pytest.skip(f"the release had no DAG {EARLIER_TRANSFORM}")
-    since = recorded()["at"]
+    first = new_stack_started(airflow_url, token)
 
     def earlier() -> dict[str, Any]:
         status, body = api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")
@@ -778,11 +799,11 @@ def test_the_transform_of_the_release_stays_stale_and_paused_with_its_runs(airfl
         message=f"the DAG processor did not mark {EARLIER_TRANSFORM} stale",
     )
     assert earlier()["is_paused"] is True
-    # No run was made after the upgrade began. A run that the release made before it, as on an
-    # event of its short cycle, can start or end after the record of the first step.
     runs = dag_runs(airflow_url, token, EARLIER_TRANSFORM, 50)
-    made = [r["dag_run_id"] for r in runs if moment(r["run_after"]) >= since]
+    made = [r["dag_run_id"] for r in runs if moment(r["run_after"]) >= first]
     assert made == []
+    waiting = [(r["dag_run_id"], r["state"]) for r in runs if r["state"] in ("queued", "running")]
+    assert waiting == []
     assert [r for r in runs if r["state"] == "success"], "the runs of the release are gone"
     # The list of DAGs, as the Airflow UI asks for it, names the new DAG and not the earlier one.
     status, body = api(airflow_url, token, "GET", "/api/v2/dags?dag_id_pattern=transform&limit=100")

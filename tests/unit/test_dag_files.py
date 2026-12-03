@@ -410,6 +410,61 @@ def test_the_transform_starts_unpaused_and_the_earlier_one_is_gone():
     assert not (DAGS / "agoranomos_demo_transform.py").exists()
 
 
+# The version of Airflow of the image of v0.6.0, the one release that the current one updates from
+# (ADR-0059), as its airflow/Dockerfile names it: the stack of v0.6.0 reads the DAG files of the
+# checkout between git checkout and ./agoranomos up.
+AIRFLOW_OF_V0_6_0 = "3.3.2"
+
+
+def guard_of_the_transform() -> tuple[ast.Module, object]:
+    """The file of the transform as a tree, and its function on_the_image_of_this_release, run from
+    its own source with what it reads, re and FIRST_AIRFLOW: the DAG file itself needs Airflow."""
+    tree = ast.parse((DAGS / "agoranomos_transform.py").read_text(encoding="utf-8"))
+    kept = [
+        node
+        for node in tree.body
+        if (isinstance(node, ast.FunctionDef) and node.name == "on_the_image_of_this_release")
+        or (
+            isinstance(node, ast.Assign)
+            and [ast.unparse(target) for target in node.targets] == ["FIRST_AIRFLOW"]
+        )
+    ]
+    namespace: dict[str, object] = {"re": __import__("re")}
+    exec(compile(ast.Module(body=kept, type_ignores=[]), "guard", "exec"), namespace)  # noqa: S102
+    return tree, namespace["on_the_image_of_this_release"]
+
+
+def test_the_guard_keeps_the_transform_on_the_image_and_off_that_of_v0_6_0():
+    # The file defines the DAG only when the guard lets it: a wrong guard would drop the transform
+    # of every deployment. The version of Airflow of the image of the checkout passes it, and that
+    # of v0.6.0 does not, so the stack of v0.6.0 never creates the DAG during an update.
+    tree, guard = guard_of_the_transform()
+    [line] = [
+        line
+        for line in (ROOT / "airflow" / "Dockerfile").read_text(encoding="utf-8").splitlines()
+        if line.startswith("FROM apache/airflow:")
+    ]
+    version = line.removeprefix("FROM apache/airflow:").split("-", 1)[0]
+    assert guard(version), version
+    assert not guard(AIRFLOW_OF_V0_6_0)
+    assert guard("3.10.0")
+    assert guard("4.0.0")
+    assert not guard("not a version")
+    # The one call that defines the DAG is the body of that guard, at the end of the module.
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "agoranomos_transform"
+    ]
+    assert len(calls) == 1
+    last = tree.body[-1]
+    assert isinstance(last, ast.If)
+    assert ast.unparse(last.test) == "on_the_image_of_this_release(AIRFLOW_VERSION)"
+    assert [ast.unparse(node) for node in last.body] == ["agoranomos_transform()"]
+    assert last.orelse == []
+    assert ("airflow", ["__version__"]) in imports(DAGS / "agoranomos_transform.py")
+
+
 ECB_DAILY = DAGS / "agoranomos_ecb_daily.py"
 
 

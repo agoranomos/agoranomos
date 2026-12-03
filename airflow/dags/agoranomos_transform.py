@@ -35,7 +35,10 @@ unpaused, unlike the loads: it asks no one outside the stack and runs only after
 waits until a load is unpaused, and a deployment never has to unpause it. Until v0.7.0 it was
 agoranomos_demo_transform, whose runs Airflow keeps, stale and paused (airflow-init in
 compose.yaml): the Ops collection groups the runs of dbt by the run of Airflow, so it shows the
-runs of both, and demo-init counts a run of either after the history of the demo.
+runs of both, and demo-init counts a run of either after the history of the demo. The file
+defines the DAG only on the image of this release (on_the_image_of_this_release, below), so that
+the stack of v0.6.0, which reads this file from the checkout between git checkout and
+./agoranomos up, never creates it.
 
 Cosmos renders its tasks from the manifest that metadata-export writes on every start (ADR-0027),
 so a change of the dbt project reaches the DAG at the next ./agoranomos up; its tasks of dbt run at
@@ -44,6 +47,7 @@ most two at a time, in the pool dbt.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -64,6 +68,8 @@ from cosmos import (
     TestBehavior,
     TestIndirectSelection,
 )
+
+from airflow import __version__ as AIRFLOW_VERSION
 
 DBT_PROJECT = Path("/opt/agoranomos/dbt")
 # dbt has a virtual environment of its own in the image (airflow/Dockerfile).
@@ -237,4 +243,24 @@ def agoranomos_transform():
     accepted >> clean_raw()
 
 
-agoranomos_transform()
+# The guard of the update from v0.6.0, the one release that this one updates from (ADR-0059).
+# Between git checkout and ./agoranomos up the stack of v0.6.0 still runs, and its DAG processor
+# reads this file from the checkout. Without the guard it would create agoranomos_transform there,
+# unpaused, and the next event of a load would start it on the image of v0.6.0, whose Airflow,
+# Cosmos and manifest are those of v0.6.0: the run fails, or up cuts it off, and the alert of a
+# failed run goes. The image of v0.6.0 runs Airflow 3.3.2 and that of this release 3.4.0
+# (airflow/Dockerfile), so the file defines the DAG from Airflow 3.4 on only, which the stack of
+# v0.6.0 cannot have. A load that ends while the update waits starts no run there, and the first
+# run of the new stack pins it. v0.8.0, which updates from v0.7.0 only, removes the guard;
+# tests/unit/test_dag_files.py checks it against the image of the checkout.
+FIRST_AIRFLOW = (3, 4)
+
+
+def on_the_image_of_this_release(version: str) -> bool:
+    """Whether a version of Airflow is that of the image of this release or a later one."""
+    match = re.match(r"(\d+)\.(\d+)", version)
+    return match is not None and (int(match[1]), int(match[2])) >= FIRST_AIRFLOW
+
+
+if on_the_image_of_this_release(AIRFLOW_VERSION):
+    agoranomos_transform()
