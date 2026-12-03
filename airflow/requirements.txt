@@ -14,3 +14,21 @@ pathvalidate==3.3.1
 requirements-parser==0.13.1
 semver==3.1.3
 simplejson==4.3.0
+
+# Packages pinned above the constraints of Airflow, for a security fix that the constraints of the
+# base image do not have yet: airflow/Dockerfile takes their lines out of the constraints. Remove
+# such a pin, and its name in the Dockerfile and in tests/unit/test_airflow_image.py, once the
+# constraints of a new Airflow version hold the fix. Such a pin must stay in the ranges that the
+# installed packages declare for it, also behind an extra, which pip check skips: a stack test checks
+# them. The constraints of Airflow 3.4.0 pin dnspython 2.9.1, which has excessive memory and CPU use
+# (GHSA-vvf4-9x63-8xvv, fixed in 2.9.2), and soupsieve 3.0.4, whose descendant combinator takes
+# polynomial time (GHSA-mmhr-3c5m-f64f, fixed in 4.0). litellm 1.85.7 stays at the constraint: its
+# fix, 1.95.0, is outside the range <1.86.0 that google-cloud-aiplatform[evaluation] declares, and
+# its finding (GHSA-g5ff-637f-6q2m) is in the proxy of litellm, which no service of the stack runs.
+dnspython==2.9.2
+soupsieve==4.0
+
+# pip, which the constraints leave open: pip 26.2.2 of the base image carries copies of msgpack
+# 1.1.2 (CVE-2026-114613, GHSA-6v7p-g79w-8964) and urllib3 2.7.0 (CVE-2026-97687, CVE-2026-97689),
+# and pip 26.3 those with the fixes.
+pip==26.3

@@ -13,7 +13,7 @@ case "${1:-}" in
       exit 1
     fi
     # The network of the container has no route to the internet, so the check for a newer version
-    # would only wait. At the level warn, Toolbox 1.15.0 warns on every start about the origins and
+    # would only wait. At the level warn, Toolbox 1.18.0 warns on every start about the origins and
     # the hosts that its HTTP server allows, which stdio does not use.
     exec toolbox --stdio --config /opt/agoranomos/ai/tools.yaml --disable-reload \
       --disable-version-check --log-level error
