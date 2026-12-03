@@ -55,7 +55,7 @@ This record supersedes in part the row "G0a, against the platform" of the gates 
 
 ### Confirmation
 
-A unit test of `dbt/` checks the shares in `dbt/dbt_project.yml` and that the macro of G0a compares the impressions and the spend and names no clicks. The stack tests of Meta and of TikTok hold an account whose totals are 10% above the spend of its campaigns, with `totals_differ`, and accept the healthy ones.
+A unit test in `tests/unit/test_dbt_project.py` checks the shares in `dbt/dbt_project.yml` and that the macro of G0a compares the impressions and the spend and names no clicks. The stack tests of Meta and of TikTok hold an account whose totals are 10% above the spend of its campaigns, with `totals_differ`, and accept the healthy ones.
 
 ## Pros and Cons of the Options
 
