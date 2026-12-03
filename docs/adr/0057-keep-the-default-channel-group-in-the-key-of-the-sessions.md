@@ -78,7 +78,7 @@ The model would drop the dimension of GA4 and compute a group from the source an
 
 ## More Information
 
-* **Implementation status, as of November 2026:** proposed in the pull request that brings migration `0013`, the model, the checks, the demo and the docs.
+* **Implementation status, as of November 2026:** in place for v0.7.0, since [#429](https://github.com/agoranomos/agoranomos/pull/429) reached `main` on 27 November 2026: migration `0013`, the model, the checks, the demo and the docs.
 * Related decisions: this record supersedes in part the key of `core.web_sessions_daily` in [ADR-0036](0036-model-the-core-as-narrow-facts-and-versioned-dimensions.md), whose grain named the channel and whose table left it out of the key, and in [ADR-0054](0054-connect-ga4-with-a-service-account-of-the-deployment.md), which took that key and wrote that GA4 needs no migration; and item 3 of "Migrations" in [ADR-0044](0044-keep-the-core-for-good-and-change-it-by-migrations.md) for a key that only gains a column that the table already holds. The rest of those records stays accepted.
 * An upgrade from v0.6.0 applies `0011`, `0012` and `0013` after the backup of `./agoranomos up`. v0.6.0 has no connector of GA4, so its core holds the sessions of `demo_web` only, each with a group, and `0013` updates no row there.
 * Revisit this record if GA4 splits a row by another dimension that the report does not ask for, or if the report asks for a new dimension, which would join the key in the same way.

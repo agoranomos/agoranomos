@@ -55,6 +55,10 @@ on:
       - "dbt/**"
       - "metabase/**"
       - "tests/stack/**"
+      - "tests/unit/fixtures/**"
+      - tests/unit/test_agoranomos_functions.py
+      - pyproject.toml
+      - uv.lock
       - scripts/memory_report.py
       - .github/workflows/stack.yml
   schedule:
@@ -94,6 +98,8 @@ jobs:
             stack=false
             files='^(agoranomos|compose\.yaml|compose\.celery\.yaml|\.env\.example'
             files="$files|scripts/memory_report\.py|\.github/workflows/stack\.yml"
+            files="$files|pyproject\.toml|uv\.lock|tests/unit/test_agoranomos_functions\.py"
+            files="$files|tests/unit/fixtures/.*"
             files="$files|(ai|airflow|caddy|dbt|metabase|postgres|tests/stack)/.*)\$"
             # In two steps, so that a failed request stops the job and does not read as no file.
             changed=$(gh api --paginate "repos/$REPOSITORY/pulls/$NUMBER/files" --jq '.[].filename')

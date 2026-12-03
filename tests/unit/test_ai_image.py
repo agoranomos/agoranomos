@@ -24,6 +24,13 @@ def test_every_image_of_the_dockerfile_is_pinned_by_tag_and_digest():
     assert images[1].startswith("python:3.13.")
 
 
+def test_pip_leaves_the_image_after_the_install():
+    # The servers install nothing, and the packages that pip carries for itself would stay in the
+    # image only for pip.
+    text = (AI / "Dockerfile").read_text(encoding="utf-8")
+    assert text.index("&& pip check") < text.index("&& pip uninstall --yes pip")
+
+
 def test_the_lock_file_names_the_command_that_made_it_with_equal_signs():
     # Renovate's pip-compile manager reads the header only when an option that takes a value has it
     # after an equal sign (renovatebot/renovate 44.132.5).

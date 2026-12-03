@@ -201,6 +201,8 @@ def test_ai_reader_keeps_the_limits_of_the_decision(env):
         "default_transaction_read_only=on",
         "statement_timeout=1min",
         "idle_in_transaction_session_timeout=1min",
+        "transaction_timeout=2min",
+        "work_mem=4MB",
         # The planner of a question over the views of marts reorders up to 12 relations (ADR-0037).
         "from_collapse_limit=12",
         "join_collapse_limit=12",
@@ -273,3 +275,10 @@ def test_the_airflow_user_ai_is_gone_while_its_switch_is_off(env, airflow_url):
         {"username": "ai", "password": env["AIRFLOW_AI_PASSWORD"]},
     )
     assert status == 401
+
+
+def test_the_image_holds_no_pip():
+    # ai/Dockerfile uninstalls pip after the install: the servers run without it.
+    result = compose("exec", "-T", "ai", "python", "-c", "import pip", check=False)
+    assert result.returncode != 0
+    assert "No module named 'pip'" in result.stderr
