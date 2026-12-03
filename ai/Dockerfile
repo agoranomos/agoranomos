@@ -5,9 +5,9 @@
 # read-only (compose.yaml).
 
 # Toolbox publishes no binary for Linux on arm64, but its official image has one for amd64 and arm64
-# (as of version 1.15.0, October 2026): the binary is taken from there, for the architecture of the
+# (as of version 1.18.0, December 2026): the binary is taken from there, for the architecture of the
 # build.
-FROM us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.15.0@sha256:7e4f7bfd93ccec33c066563a4ca700572e4ce95a8d45ba18577df8ee50b9481a AS toolbox
+FROM us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.18.0@sha256:8bb78417eed50397c2cab0ca2a007a00d37a278a44719153aaeaf9b441e5da46 AS toolbox
 
 FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
