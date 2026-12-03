@@ -67,6 +67,8 @@ COLUMN_TYPES = {
     "last_loaded_at": MOMENT,
     "hours_since_load": NUMBER,
     "loads": COUNT,
+    "last_intraday_at": MOMENT,
+    "hours_since_intraday": NUMBER,
     "is_in_settings": BOOLEAN,
     "started_at": MOMENT,
     "minutes": NUMBER,
@@ -134,6 +136,8 @@ TITLES = {
     "last_loaded_at": "Last Load",
     "hours_since_load": "Hours Since Load",
     "loads": "Loads",
+    "last_intraday_at": "Last Load of Today",
+    "hours_since_intraday": "Hours Since Load of Today",
     "is_in_settings": "In the Settings",
     "started_at": "Started",
     "minutes": "Minutes",
@@ -187,6 +191,7 @@ ONE_DECIMAL = frozenset(
     {
         "megabytes",
         "hours_since_load",
+        "hours_since_intraday",
         "minutes",
         "seconds",
         "gigabytes",
@@ -317,9 +322,11 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
         "key": "loads",
         "name": "Last load of each account",
         "description": (
-            "The last day that a load took for each account of each platform, in the time zone of "
-            "the account, when that load ran, how many hours ago, and whether the settings of the "
-            "model name the account: those that they do not name come last and are never late."
+            "The last day that a whole load took for each account of each platform, in the time "
+            "zone of the account, when that load ran, how many hours ago, when the last load of "
+            "the short cycle of the current day ran and how many hours ago, empty for an account "
+            "without one, and whether the settings of the model name the account: those that they "
+            "do not name come last and are never late."
         ),
         "display": "table",
         "columns": (
@@ -329,11 +336,13 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "last_loaded_at",
             "hours_since_load",
             "loads",
+            "last_intraday_at",
+            "hours_since_intraday",
             "is_in_settings",
         ),
         "query": sql(
             "SELECT platform, account_id, last_day_loaded, last_loaded_at, hours_since_load,",
-            "    loads, is_in_settings",
+            "    loads, last_intraday_at, hours_since_intraday, is_in_settings",
             "FROM ops.ops_loads",
             f"ORDER BY {IN_SETTINGS} DESC, hours_since_load DESC, platform, account_id",
         ),

@@ -153,6 +153,9 @@ def test_the_view_of_the_loads_counts_the_whole_loads_with_the_last_intraday_loa
     # The columns that the questions of Ops read keep their names.
     read = {name for question in ops.QUESTIONS for name in question["columns"]}
     assert {"last_day_loaded", "last_loaded_at", "hours_since_load", "loads"} <= read
+    # The card of the loads shows the last load of the short cycle beside them, as the watcher
+    # reads it for the cycles that stopped (agoranomos_pipelines/watcher.py).
+    assert {"last_intraday_at", "hours_since_intraday"} <= read
 
 
 def ops_loads_stand_in() -> sqlite3.Connection:
@@ -162,10 +165,11 @@ def ops_loads_stand_in() -> sqlite3.Connection:
     db.execute("ATTACH DATABASE ':memory:' AS ops")
     db.execute(
         "CREATE TABLE ops.ops_loads (platform, account_id, last_day_loaded, last_loaded_at,"
-        " hours_since_load, loads, is_in_settings)"
+        " hours_since_load, loads, last_intraday_at, hours_since_intraday, is_in_settings)"
     )
     db.executemany(
-        "INSERT INTO ops.ops_loads VALUES (?, ?, '2026-11-01', '2026-11-02 05:00', ?, 3, ?)",
+        "INSERT INTO ops.ops_loads VALUES"
+        " (?, ?, '2026-11-01', '2026-11-02 05:00', ?, 3, NULL, NULL, ?)",
         [
             ("google_ads", "1234567890", 100.0, True),
             ("google_ads", "1234567891", 900.0, False),

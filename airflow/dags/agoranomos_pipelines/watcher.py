@@ -14,6 +14,21 @@ the alerts that it sends of it through Apprise (ADR-0045):
   the same accounts, by is_in_settings of ops.ops_loads (metabase/ops.py). A late account that
   leaves the settings is gone at the first run of the watcher after the run of the transform that
   marks it, as any problem that goes away;
+- intraday: each account of a short cycle of the current day that is on (ADR-0051) whose last load,
+  of the kind intraday or whole, as ops.ops_loads gives them from the journals of the raw layer, is
+  older than intraday_limit: twice the longest gap between two runs of the cycle, at the hours
+  that intraday.run_hours gives for AGORANOMOS_INTRADAY_HOURS away from the daily backup, and an
+  hour for a run to end, so that one run that ends without a load, as one that waited longer than
+  the period, is no problem, and two in a row are (intraday_stopped). The late check leaves the
+  loads of the kind intraday out, so a short cycle that stops while the daily loads go on is seen
+  here alone. A cycle is on while its DAG is unpaused and the account has a load of the kind
+  intraday in the journal, which the maintenance keeps 14 days; with AGORANOMOS_INTRADAY_HOURS=0,
+  or a paused DAG, nothing is checked, and an account that the settings of the model no longer
+  name is left out, as by the late check. While the DAG whose runs the cycle waits for, the daily
+  load or the history of the demo, has a run queued or running, the cycle skips its runs on
+  purpose: the problems of its accounts stay as they were, and a whole load that ends counts as a
+  load, so that the cycle has its period again after it. The card Last load of each account of the
+  Ops collection shows the last load of the kind intraday of each account;
 - backup: the status that the backup service of the ops profile publishes in the volume
   backup-status, as its health check judges it: backup_failed when its last run failed, and
   backup_late when its last good backup is more than 26 hours old, or there is none 26 hours after
@@ -53,7 +68,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from agoranomos_pipelines import maintenance
+from agoranomos_pipelines import intraday, maintenance
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +116,19 @@ LAG_DAYS = {
     "tiktok_ads": 1,
 }
 DEFAULT_LAG_DAYS = 1
+# The short cycles of the current day (ADR-0051), by the source that each loads: the DAG of the
+# cycle, and the DAG whose queued or running runs its task due waits for, DAILY or HISTORY of the
+# file of the DAG; tests/unit/test_watcher.py compares them. Another source is not checked.
+SHORT_CYCLES = {
+    "demo_search": ("agoranomos_demo_intraday", "agoranomos_demo_history"),
+    "google_ads": ("agoranomos_google_ads_intraday", "agoranomos_google_ads_daily"),
+    "meta_ads": ("agoranomos_meta_ads_intraday", "agoranomos_meta_ads_daily"),
+    "tiktok_ads": ("agoranomos_tiktok_ads_intraday", "agoranomos_tiktok_ads_daily"),
+}
+# A run of a short cycle ends within an hour, its dagrun_timeout.
+CYCLE_RUN = timedelta(hours=1)
+# The states of a short cycle: on, paused, or holding its runs while the DAG that it waits for runs.
+ON, OFF, HELD = "on", "off", "held"
 # The status of the backups that the backup service publishes (postgres/backup.sh), where
 # compose.yaml mounts the volume backup-status in the Airflow services, read-only.
 BACKUP_STATUS = Path("/opt/agoranomos/backup-status/status.json")
@@ -222,6 +250,81 @@ def late_problems(rows: Iterable[tuple[Any, ...]], now: datetime) -> list[Proble
                 )
             )
     return found
+
+
+def intraday_limit(hours: int, backup: Iterable[int] | None = None) -> timedelta | None:
+    """How long an account of a short cycle that is on may go without a load: twice the longest gap
+    between two runs of a cycle every hours hours, at the hours of intraday.run_hours with the
+    minutes of the start of the backup in UTC of backup or of the environment, and CYCLE_RUN; None
+    for 0, which has no cycle."""
+    hours_of_runs = intraday.run_hours(hours, backup)
+    if not hours_of_runs:
+        return None
+    following = (*hours_of_runs[1:], hours_of_runs[0])
+    gap = max(
+        (later - earlier) % 24 or 24
+        for earlier, later in zip(hours_of_runs, following, strict=True)
+    )
+    return timedelta(hours=2 * gap) + CYCLE_RUN
+
+
+def cycle_states(sources: Iterable[str], airflow: Any) -> dict[str, str]:
+    """The state of the short cycle of each source that SHORT_CYCLES names: OFF while its DAG is
+    paused, HELD while the DAG that it waits for has a run queued or running, and ON otherwise.
+    airflow answers is_paused and is_busy for a DAG; both are asked for each, so that a run on a
+    stack whose cycle is paused also asks Airflow what a run of one that is on asks."""
+    states = {}
+    for source in sorted(set(sources) & set(SHORT_CYCLES)):
+        cycle, waits_for = SHORT_CYCLES[source]
+        paused, busy = airflow.is_paused(cycle), airflow.is_busy(waits_for)
+        states[source] = OFF if paused else HELD if busy else ON
+        if states[source] != ON:
+            log.info("The short cycle of %s is %s", source, "paused" if paused else "held")
+    return states
+
+
+def intraday_problems(
+    rows: Iterable[tuple[Any, ...]],
+    states: dict[str, str],
+    held: Iterable[Row],
+    limit: timedelta,
+    now: datetime,
+) -> list[Problem]:
+    """The accounts whose short cycle has stopped, among the rows (platform, account_id, last whole
+    load, last load of the kind intraday) of the accounts with a load of the kind intraday: those of
+    a cycle that is on whose last load is older than limit, and, for a cycle that is held, the
+    problems that the rows of ops.alert_state, held, hold of its accounts and that have not gone
+    away, as they were."""
+    from agoranomos_alerts import moment
+
+    found = []
+    for platform, account_id, last_whole, last_intraday in rows:
+        if states.get(str(platform)) != ON or last_intraday is None:
+            continue
+        last = max(when for when in (last_whole, last_intraday) if when is not None)
+        if now - last > limit:
+            detail = f"last load of the current day {moment(last_intraday)}"
+            subject = account_subject(platform, account_id)
+            found.append(Problem("intraday", subject, "intraday_stopped", now, detail))
+    for row in held:
+        source = row.subject.split(" ", 1)[0]
+        if row.kind == "intraday" and row.recovered_at is None and states.get(source) == HELD:
+            found.append(Problem(row.kind, row.subject, row.reason, row.since, row.detail))
+    return found
+
+
+class TaskAirflow:
+    """What the watcher asks Airflow, through the task instance of its run, ti of the context of
+    the task, over the API of the execution of tasks: no password of Airflow reaches the task."""
+
+    def __init__(self, ti: Any) -> None:
+        self.ti = ti
+
+    def is_paused(self, dag_id: str) -> bool:
+        return bool(self.ti.get_dag(dag_id).is_paused)
+
+    def is_busy(self, dag_id: str) -> bool:
+        return bool(self.ti.get_dr_count(dag_id=dag_id, states=["queued", "running"]))
 
 
 def epoch(value: object) -> datetime | None:
@@ -374,12 +477,12 @@ TABLE_SQL = (
     f"COMMENT ON TABLE {TABLE} IS 'The problems that the DAG agoranomos_watcher sees and the"
     " alerts that it sent about them (ADR-0045): one row for each kind, subject and reason. The"
     " watcher writes it as transformer. It holds codes, IDs and times only.'",
-    f"COMMENT ON COLUMN {TABLE}.kind IS 'What the check looks at: quarantine, late, backup or"
-    " disk.'",
+    f"COMMENT ON COLUMN {TABLE}.kind IS 'What the check looks at: quarantine, late, intraday,"
+    " backup or disk.'",
     f"COMMENT ON COLUMN {TABLE}.subject IS 'The platform and the ID of the account, separated by"
     " a space, or empty for the backups and the disk.'",
     f"COMMENT ON COLUMN {TABLE}.reason IS 'The code of the reason, such as unknown_currency,"
-    " late, backup_late or disk_low.'",
+    " late, intraday_stopped, backup_late or disk_low.'",
     f"COMMENT ON COLUMN {TABLE}.since IS 'When the problem began, as the journal of quarantine"
     " says for an account in quarantine, and else when the watcher first saw it.'",
     f"COMMENT ON COLUMN {TABLE}.notified_at IS 'When the last alert that named the problem went"
@@ -398,6 +501,23 @@ LATE_SQL = (
     " WHERE l.outcome = 'loaded' AND l.kind <> 'intraday' AND coalesce(a.is_active, true)"
     " GROUP BY l.source, l.account_id, a.time_zone"
 )
+# The accounts with a load of the kind intraday in the journal of their source, with their last
+# whole load and their last load of the kind intraday, but those that the settings of the model no
+# longer name, as the card Late accounts leaves them out (metabase/ops.py).
+INTRADAY_SQL = (
+    "SELECT platform, account_id, last_loaded_at, last_intraday_at FROM ops.ops_loads"
+    " WHERE last_intraday_at IS NOT NULL AND is_in_settings IS NOT FALSE"
+)
+
+
+def short_cycle_problems(cursor: Any, airflow: Any, now: datetime) -> list[Problem]:
+    """The check of the short cycles: none with AGORANOMOS_INTRADAY_HOURS=0."""
+    limit = intraday_limit(intraday.period())
+    if limit is None:
+        return []
+    rows = rows_of(cursor, ("ops.ops_loads",), INTRADAY_SQL)
+    states = cycle_states((str(row[0]) for row in rows), airflow)
+    return intraday_problems(rows, states, held_rows(cursor), limit, now)
 
 
 def exists(cursor: Any, relation: str) -> bool:
@@ -427,9 +547,11 @@ def watch(
     now: datetime | None = None,
     logs: str = maintenance.LOGS,
     backup_status: Path = BACKUP_STATUS,
+    airflow: Any = None,
 ) -> Plan:
     """One run of the watcher: the checks, the rows of ops.alert_state, the message and the rows
-    again, in a transaction before the message and one after it. Raises RuntimeError at the end
+    again, in a transaction before the message and one after it. airflow, as TaskAirflow, answers
+    for the DAGs of the short cycles, whose check runs only with it. Raises RuntimeError at the end
     when a check failed."""
     if connect is None:
         import psycopg2
@@ -459,8 +581,11 @@ def watch(
                 rows_of(cursor, ("core.loads", "core.dim_account"), LATE_SQL), now
             ),
             "backup": lambda _: backup_problems(read_backup_status(backup_status), now),
+            "intraday": lambda cursor: short_cycle_problems(cursor, airflow, now),
             "disk": lambda _: disk_problems(shutil.disk_usage(logs).free, now),
         }
+        if airflow is None:
+            del checks["intraday"]
         found: list[Problem] = []
         checked: set[str] = set()
         for kind, check in checks.items():

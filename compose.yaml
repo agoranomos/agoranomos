@@ -47,7 +47,8 @@ x-airflow: &airflow
     AGORANOMOS_RATES_SOURCE: ${AGORANOMOS_RATES_SOURCE:-auto}
     # The hours between two loads of the current day (ADR-0051), which the DAG processor reads when
     # it parses the DAGs of the short cycle, and their tasks when they run: a divisor of 24, or 0 for
-    # none (agoranomos_pipelines/intraday.py).
+    # none (agoranomos_pipelines/intraday.py). The watcher reads it, with the time of the backup, for
+    # how long a short cycle may go without a load (agoranomos_pipelines/watcher.py).
     AGORANOMOS_INTRADAY_HOURS: ${AGORANOMOS_INTRADAY_HOURS:-3}
     # The time of the daily backup and its time zone (ADR-0020), as the backup service gets them,
     # from which the DAG processor keeps the runs of the short cycle at least an hour away
