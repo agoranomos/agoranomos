@@ -26,6 +26,13 @@ that fails for some of its properties fails, and its asset starts the transform 
 whose end starts the next plan; one that fails for every property fails its task, which updates no
 asset, so the next plan comes after the next run of the transform that succeeds, which another
 load starts. The failed property then holds up no other (agoranomos_pipelines/history.py, failures).
+
+A portion whose data fails a check of quarantine of the transform, such as a duplicate key, stays
+pinned and holds its properties in quarantine with every later load of them, and no daily
+window reads its days again. The plan takes such a portion once more, before the next quarter, so
+that its newer load replaces the held one and takes the property out of quarantine when it passes,
+and leaves the property to a person when that load is held too (agoranomos_pipelines/history.py,
+held_again): for that it reads core.loads and the journal core.account_quarantine as transformer.
 """
 
 from __future__ import annotations
@@ -48,11 +55,14 @@ LOAD = "agoranomos_ga4_daily"
 @task.short_circuit(task_id="plan")
 def plan() -> dict | None:
     # dlt is imported here and not at the top: the DAG processor parses this file often.
-    from agoranomos_pipelines import ga4, loads
+    from agoranomos_pipelines import ga4, loads, maintenance
 
     # Should anything write the password of the loader into the log, Airflow shows ***. The plan
     # reads no key of GA4.
     mask_secret(loads.credentials()["password"])
+    # The plan reads the journal of the quarantine as transformer (history.py),
+    # whose password Airflow shows as *** too.
+    mask_secret(maintenance.transformer_credentials()["password"])
     context = get_current_context()
     # A run of the load that is queued or running, of the history or the scheduled one, ends
     # first, and the transform that takes it starts the plan again.

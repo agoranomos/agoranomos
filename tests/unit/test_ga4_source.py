@@ -347,6 +347,11 @@ def ga4(monkeypatch, tmp_path):
     for name in names:
         sys.modules.pop(name, None)
     module = importlib.import_module("agoranomos_pipelines.ga4")
+    # The plan reads the loads of the history that the checks of quarantine hold as
+    # transformer (test_history.py): none here.
+    monkeypatch.setattr(
+        sys.modules["agoranomos_pipelines.history"], "held_loads", lambda *_: ([], {})
+    )
     monkeypatch.setattr(module, "sleep", made["waits"].append)
     yield module, state, made, extensions
     for name in names:

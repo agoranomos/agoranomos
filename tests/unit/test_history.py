@@ -78,6 +78,57 @@ class StandInPipeline:
         return StandInClient(self)
 
 
+class StandInCursor:
+    def __init__(self, connection):
+        self.connection, self.rows = connection, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, parameters=None):
+        self.connection.queries.append((sql, parameters))
+        if sql == "SET TRANSACTION READ ONLY":
+            self.rows = []
+        elif "JOIN core.account_quarantine" in sql:
+            self.rows = [row for row in self.connection.held if row[0] in parameters["accounts"]]
+        elif sql.startswith("SELECT account_id, load_id, window_from, window_to FROM core.loads "):
+            self.rows = [row for row in self.connection.whole if row[0] in parameters["accounts"]]
+        else:
+            raise AssertionError(f"an unexpected query: {sql}")
+
+    def fetchall(self):
+        return self.rows
+
+
+class StandInConnection:
+    """The connection of the plan as transformer: the loads of the history that the checks of
+    quarantine hold, as (account, load id, first day, last day, reasons), and the whole loads, as
+    (account, load id, first day, last day)."""
+
+    def __init__(self, held=(), whole=()):
+        self.held, self.whole = list(held), list(whole)
+        self.queries, self.closed, self.committed = [], False, False
+
+    def __call__(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.committed = exc[0] is None
+        return False
+
+    def cursor(self):
+        return StandInCursor(self)
+
+    def close(self):
+        self.closed = True
+
+
 @pytest.fixture
 def history(monkeypatch):
     modules = {
@@ -91,7 +142,10 @@ def history(monkeypatch):
     names = ("agoranomos_pipelines.history", "agoranomos_pipelines.loads")
     for name in names:
         sys.modules.pop(name, None)
-    yield importlib.import_module("agoranomos_pipelines.history")
+    module = importlib.import_module("agoranomos_pipelines.history")
+    # No load of the history is held unless a test says so, and no test reaches a warehouse.
+    monkeypatch.setattr(module, "transformer_connection", StandInConnection())
+    yield module
     for name in names:
         sys.modules.pop(name, None)
 
@@ -445,3 +499,153 @@ def test_the_code_and_the_accounts_of_a_query_are_checked(history):
         history.waiting(pipeline, "meta ads")
     assert pipeline.queries == []
     assert history.checked("google_ads", ["2", "1"]) == ["1", "2"]
+
+
+# The days of a quarter of the history of an account, as a portion of 2024 that the checks of
+# quarantine held on the long-running stand, and its usual window.
+HELD_FIRST, HELD_LAST = date(2024, 7, 1), date(2024, 9, 30)
+USUAL = (date(2026, 10, 1), date(2026, 10, 28))
+
+
+def held_load(account_id, load_id, first=HELD_FIRST, last=HELD_LAST, reasons=("totals_differ",)):
+    return (account_id, load_id, first, last, list(reasons))
+
+
+def test_a_held_load_of_the_history_is_taken_once_more_and_then_left_to_a_person(history):
+    def again(held, whole, failed=None):
+        loads = {}
+        for account_id, load_id, first, last in whole:
+            loads.setdefault(account_id, []).append((load_id, first, last))
+        found = [history.Held(a, i, f, t, tuple(r)) for a, i, f, t, r in held]
+        taken, waits = history.held_again(found, loads, LIMIT, failed)
+        return [h.load_id for h in taken], [h.load_id for h in waits]
+
+    portion = ("1", "1732000000.5", HELD_FIRST, HELD_LAST)
+    daily = ("1", "1732100000.25", *USUAL)
+    # A held portion that no newer load covers: taken once more. A daily window after it, whose
+    # days are others, covers none of it.
+    assert again([held_load("1", "1732000000.5")], [portion, daily]) == (["1732000000.5"], [])
+    # A newer load of part of its days covers it not whole: still taken.
+    part = ("1", "1732200000", HELD_FIRST, date(2024, 8, 31))
+    assert again([held_load("1", "1732000000.5")], [portion, part]) == (["1732000000.5"], [])
+    # The load that took it once more, newer and of the same days, held too: the first is covered,
+    # and the second, which covers an older held load, stays for a person. Load ids compare as
+    # numbers, not as text.
+    retry = ("1", "1732300000", HELD_FIRST, HELD_LAST)
+    assert again(
+        [held_load("1", "1732000000.5"), held_load("1", "1732300000")], [portion, daily, retry]
+    ) == ([], ["1732300000"])
+    # A newer load that covers it and passed the checks: nothing of it, as the account is held
+    # for another load, which comes once more on its own.
+    other = held_load("1", "1732050000", date(2024, 4, 1), date(2024, 6, 30))
+    assert again(
+        [held_load("1", "1732000000.5"), other],
+        [portion, retry, ("1", "1732050000", date(2024, 4, 1), date(2024, 6, 30))],
+    ) == (["1732050000"], [])
+    # The held load of another account is its own.
+    assert again(
+        [held_load("1", "1732300000"), held_load("2", "1732000000.5")],
+        [retry, ("2", "1732000000.5", HELD_FIRST, HELD_LAST)],
+    ) == (["1732300000", "1732000000.5"], [])
+    # One that starts before the first day of the history, which a load may no longer reach.
+    old = held_load("1", "1732000000.5", date(2023, 7, 1), date(2023, 9, 30))
+    assert again([old], [("1", "1732000000.5", date(2023, 7, 1), date(2023, 9, 30))]) == (
+        [],
+        ["1732000000.5"],
+    )
+    # An account that the newest load of its history failed for, as the load that took it once
+    # more, waits for its usual window, and then comes once more.
+    at = datetime(2026, 10, 30, 10, tzinfo=UTC)
+    failed = {"1": history.Failure(at, again=False)}
+    assert again([held_load("1", "1732000000.5")], [portion], failed) == ([], [])
+    failed = {"1": history.Failure(at, again=True)}
+    assert again([held_load("1", "1732000000.5")], [portion], failed) == (["1732000000.5"], [])
+
+
+def test_the_portion_of_held_loads_takes_the_newest_days_for_every_account_held_on_them(history):
+    assert history.held_portion([]) is None
+    loads = [
+        history.Held("3", "1732000000", date(2024, 4, 1), date(2024, 6, 30), ("totals_differ",)),
+        history.Held("2", "1732000001", HELD_FIRST, HELD_LAST, ("totals_differ",)),
+        history.Held("1", "1732000001", HELD_FIRST, HELD_LAST, ("negative_measure",)),
+    ]
+    assert history.held_portion(loads) == history.Portion(("1", "2"), HELD_FIRST, HELD_LAST)
+
+
+@pytest.mark.parametrize(("source", "dataset", "accounts"), SOURCES)
+def test_the_plan_takes_a_held_portion_once_more_first_and_only_once(
+    history, caplog, source, dataset, accounts
+):
+    # The case of the stand: a portion of a quarter of 2024 held in quarantine for G0a, whose days
+    # the plan counts as loaded, while the history goes on to the older quarters.
+    one, two = accounts
+    pipeline = StandInPipeline(
+        dataset,
+        core_windows=[
+            (one, *USUAL),
+            (two, *USUAL),
+            (one, date(2024, 10, 1), date(2026, 9, 30)),
+            (two, date(2024, 10, 1), date(2026, 9, 30)),
+            (one, HELD_FIRST, HELD_LAST),
+            (two, HELD_FIRST, HELD_LAST),
+        ],
+    )
+    held = held_load(one, "1732000000.5")
+    whole = [(one, "1732000000.5", HELD_FIRST, HELD_LAST), (one, "1732100000", *USUAL)]
+    connection = StandInConnection(held=[held], whole=whole)
+    with caplog.at_level(logging.INFO):
+        portion = history.planned(pipeline, source, "The platform", accounts, LIMIT, connection)
+    # It comes first, before the older quarter that both accounts lack.
+    assert portion == history.Portion((one,), HELD_FIRST, HELD_LAST)
+    said = (
+        f"The checks of quarantine hold the load of the history of 1 accounts ({one}) of The "
+        "platform from 2024-07-01 to 2024-09-30 (totals_differ): the history takes those days "
+        "once more"
+    )
+    assert said in caplog.text
+    # It reads as transformer, read-only, the held loads of the accounts of the source and the
+    # whole loads of the held account, and closes the connection.
+    assert [(sql.split(" ")[0], parameters) for sql, parameters in connection.queries] == [
+        ("SET", None),
+        ("SELECT", {"source": source, "accounts": sorted(accounts)}),
+        ("SELECT", {"source": source, "accounts": [one]}),
+    ]
+    assert connection.closed
+    assert connection.committed
+    # The newer load of the same days is held too: the plan goes on with the history, and says
+    # what a person can do.
+    connection = StandInConnection(
+        held=[held, held_load(one, "1732300000")],
+        whole=[*whole, (one, "1732300000", HELD_FIRST, HELD_LAST)],
+    )
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        portion = history.planned(pipeline, source, "The platform", accounts, LIMIT, connection)
+    assert portion == history.Portion((one, two), date(2024, 4, 1), date(2024, 6, 30))
+    said = (
+        f"The checks of quarantine hold the load 1732300000 of the history of the account {one} "
+        "of The platform, from 2024-07-01 to 2024-09-30 (totals_differ), which took those days "
+        "once more: the history does not take them again, and the account stays in quarantine "
+        "until a person acts: the card Accounts in quarantine of the Ops collection gives the "
+        "reason"
+    )
+    assert said in caplog.text
+    assert "platform_totals_tolerance of dbt/dbt_project.yml" in caplog.text
+    assert "takes those days once more" not in caplog.text
+
+
+def test_the_held_loads_are_read_only_for_the_accounts_of_the_source(history):
+    connection = StandInConnection(held=[], whole=[("1", "1732000000", *USUAL)])
+    assert history.held_loads("meta_ads", ["2", "1"], connection) == ([], {})
+    # With no held load, the whole loads are not read.
+    assert len(connection.queries) == 2
+    sql = connection.queries[1][0]
+    for part in (
+        "JOIN core.account_quarantine AS q",
+        "l.kind = 'history' AND l.outcome = 'loaded' AND l.status = 'pinned'",
+        "q.reason NOT IN ('load_failed', 'source_stopped')",
+        "l.account_id = ANY(%(accounts)s)",
+    ):
+        assert part in sql
+    with pytest.raises(ValueError, match="one account ID of digits"):
+        history.held_loads("meta_ads", ["act_1"], StandInConnection())

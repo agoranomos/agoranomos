@@ -12,11 +12,22 @@ models:
       last whole load of a property, and none on the other platforms. An account that the settings
       of the model no longer name keeps its row, with is_in_settings false.
       The Ops collection of Metabase shows it (ADR-0029).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [platform, account_id]
+          config: {severity: warn}
     columns:
       - name: platform
         description: '{{ doc("platform") }}'
+        data_tests:
+          - not_null:
+              config: {severity: warn}
       - name: account_id
         description: '{{ doc("account_id") }}'
+        data_tests:
+          - not_null:
+              config: {severity: warn}
       - name: last_day_loaded
         description: >-
           The last day that a whole load took for the account, in the time zone of the account:
@@ -104,6 +115,9 @@ models:
         description: '{{ doc("reporting_currency") }}'
       - name: rate_source
         description: '{{ doc("rate_source") }}'
+        data_tests:
+          - unique:
+              config: {severity: warn}
       - name: last_rate_date
         description: >-
           The day of the last rate that the source published, as core.fx_rates_daily holds it, of
@@ -170,6 +184,11 @@ models:
       portions by quarter from the newest to the oldest, as the history of Google Ads takes them,
       or in one load, as the demo takes its own. An account appears with its first pinned load.
       The Ops collection of Metabase shows it.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [platform, account_id]
+          config: {severity: warn}
     columns:
       - name: platform
         description: '{{ doc("platform") }}'
@@ -333,6 +352,11 @@ models:
       of the moment that the view is read: the rows that the last ANALYZE estimated and the bytes
       of the table with its indexes. Views take no room and are not listed. The Ops collection of
       Metabase shows it (ADR-0029).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [schema_name, table_name]
+          config: {severity: warn}
     columns:
       - name: schema_name
         description: '{{ doc("schema_name") }}'
@@ -355,6 +379,11 @@ models:
       view when the next run finds its data whole, as a healthy load brings it; the journal
       core.account_quarantine keeps every load, account and reason that a run kept out. The Ops
       collection of Metabase shows it.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [platform, account_id, reason]
+          config: {severity: warn}
     columns:
       - name: platform
         description: '{{ doc("platform") }}'
@@ -389,6 +418,9 @@ models:
     columns:
       - name: finished_at
         description: '{{ doc("finished_at") }}'
+        data_tests:
+          - not_null:
+              config: {severity: warn}
       - name: maintenance_run_id
         description: '{{ doc("maintenance_run_id") }}'
       - name: task
@@ -396,10 +428,16 @@ models:
           The task of the DAG of maintenance that took the step, such as make_partitions,
           analyze_the_facts, freeze_old_months, drop_old_journal_months, clean_dlt_loads or
           clean_core_loads.
+        data_tests:
+          - not_null:
+              config: {severity: warn}
       - name: target
         description: >-
           What the step worked on: a table or a partition of the core as schema.table, the table
           _dlt_loads of a raw schema, or the rows of a source in core.loads.
+        data_tests:
+          - not_null:
+              config: {severity: warn}
       - name: seconds
         description: How many seconds the step took, to the millisecond.
       - name: rows_deleted
@@ -416,6 +454,11 @@ models:
     columns:
       - name: measured_at
         description: When the task measured the disk, with its time zone.
+        data_tests:
+          - unique:
+              config: {severity: warn}
+          - not_null:
+              config: {severity: warn}
       - name: maintenance_run_id
         description: '{{ doc("maintenance_run_id") }}'
       - name: disk_bytes
@@ -452,15 +495,29 @@ models:
       compare_with_platform_totals of the DAG of maintenance writes the rows once a month, when it
       finds totals, and keeps them 13 months; dbt makes the table, empty, and adds no row. The Ops
       collection of Metabase shows it.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [checked_at, platform, account_id]
+          config: {severity: warn}
     columns:
       - name: checked_at
         description: When the comparison ran, with its time zone.
+        data_tests:
+          - not_null:
+              config: {severity: warn}
       - name: maintenance_run_id
         description: '{{ doc("maintenance_run_id") }}'
       - name: platform
         description: '{{ doc("platform") }}'
+        data_tests:
+          - not_null:
+              config: {severity: warn}
       - name: account_id
         description: '{{ doc("account_id") }}'
+        data_tests:
+          - not_null:
+              config: {severity: warn}
       - name: first_day
         description: '{{ doc("first_day") }}'
       - name: last_day

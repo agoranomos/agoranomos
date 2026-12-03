@@ -74,6 +74,32 @@ def test_elementary_records_each_model_and_seed_of_a_run(env, airflow_url, token
     assert set(tests.split()) <= {"pass", "warn"}, tests
 
 
+def test_the_keys_of_ops_pass_their_tests_as_warnings(env, transform_run):
+    # Each view and table of ops checks its key in the task that builds it, with tests that warn,
+    # so that a report never holds the acceptance of the loads of a run (ADR-0046): on the demo,
+    # each passes.
+    run_id = transform_run["dag_run_id"].replace("'", "''")
+    text = warehouse_output(
+        env,
+        "SELECT model_name || '|' || test_type || '|' || severity || '|' || status "  # noqa: S608 (an ID of Airflow, quoted)
+        f"FROM ops.ops_transform_tests WHERE airflow_run_id = '{run_id}' "
+        "AND schema_name = 'ops' AND model_name LIKE 'ops\\_%'",
+    )
+    found = [tuple(line.split("|")) for line in text.splitlines()]
+    assert {model for model, *_ in found} == {
+        "ops_core_totals",
+        "ops_disk",
+        "ops_history",
+        "ops_loads",
+        "ops_maintenance_steps",
+        "ops_quarantine",
+        "ops_rates",
+        "ops_warehouse_tables",
+    }, found
+    assert len(found) == 16, found
+    assert {(severity, status) for *_, severity, status in found} == {("warn", "pass")}, found
+
+
 def test_the_tests_record_no_row_that_they_found(env, transform_run):
     # test_sample_row_count is 0 in dbt_project.yml: a result is a status and a number of rows.
     assert int(warehouse_output(env, "SELECT count(*) FROM ops.test_result_rows")) == 0
