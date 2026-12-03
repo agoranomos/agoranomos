@@ -197,8 +197,8 @@ def test_airflow_has_the_pinned_packages(service):
 
 
 # The packages of Airflow's environment that neither the constraints of the base image nor
-# airflow/requirements.txt pin: Airflow itself, which the base image installs, and pip.
-UNPINNED = {"apache-airflow", "apache-airflow-core", "apache-airflow-task-sdk", "pip"}
+# airflow/requirements.txt pin: Airflow itself, which the base image installs.
+UNPINNED = {"apache-airflow", "apache-airflow-core", "apache-airflow-task-sdk"}
 # The names of the installed packages and of the packages that the constraints pin, normalized as
 # pip compares them.
 ENVIRONMENT_PROBE = """
