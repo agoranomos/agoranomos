@@ -11,10 +11,11 @@ all that .env holds. A token that expires in 60 days comes with META_ADS_APP_ID 
 META_ADS_APP_SECRET: the load then refreshes it through GET oauth/access_token with
 fb_exchange_token before it is 30 days old, and keeps the newest token in the Airflow Variable
 VARIABLE, with a hash of the token of .env that it came from, so that a new token in .env replaces
-it; a refresh that fails fails the load (current_token). Whenever the secret is set, every other
-call carries the parameter appsecret_proof, the HMAC-SHA256 of the token keyed with the secret. No
-token, secret or proof reaches a log or an error: each text that the source writes from an error
-goes through Secrets.scrub, and the task masks the values too.
+it; a refresh that fails fails the load, and a load without the App ID and the App Secret deletes
+the Variable (current_token). Whenever the secret is set, every other call carries the parameter
+appsecret_proof, the HMAC-SHA256 of the token keyed with the secret. No token, secret or proof
+reaches a log or an error: each text that the source writes from an error goes through
+Secrets.scrub, and the task masks the values too.
 
 The source calls the Graph API version API_VERSION through the HTTP client of dlt, and keeps each
 row as the API gives it, which dlt writes in snake_case with nested objects joined by __ and the
@@ -44,11 +45,13 @@ The days of each account run from the day after the last day that the core accep
 from 28 days back when that is earlier, as insights "do not change after 28 days of being
 reported", to yesterday in the time zone of the account (ADR-0038); the first load takes these 28
 days. A run with a portion, which the parameters of the DAG name, takes the days of the portion of
-its accounts as a load of the kind history, through report runs, for at most the time of a
-portion (PORTION_STARTS), after which the accounts that it has not reached wait for the next
-portion. The DAG agoranomos_meta_ads_history plans the portions after each run of the transform
-that succeeded, by quarters from the newest, back to the first day of the month 36 months before
-yesterday, and never before the 37 months that Meta gives (plan, history_limit, and
+its accounts as a load of the kind history, through report runs. Either load takes accounts for
+at most LOAD_STARTS seconds, and its waits end by LOAD_ENDS, within the timeout of its task: the
+accounts that a portion has not reached wait for the next portion, and those that a daily load
+has not reached fail, and go first in the next daily load, which takes the accounts furthest
+behind first. The DAG agoranomos_meta_ads_history plans the portions after each run of the
+transform that succeeded, by quarters from the newest, back to the first day of the month 36
+months before yesterday, and never before the 37 months that Meta gives (plan, history_limit, and
 agoranomos_pipelines/history.py, which the load of Google Ads shares). No window starts before
 those 37 months (oldest). Each load appends the lists and the facts of each account under its
 own _dlt_load_id and records the window of each account in _agoranomos_loads in the same run. The
@@ -250,18 +253,21 @@ RETRY_LATER = frozenset({(-2, 2490547), (2, 1504043)})
 # completed in 7 seconds. Elsewhere code 2 stays a temporary error, and 100 with 1504018 fails the
 # account, as any other error does.
 SYNC_TIMEOUTS = frozenset({(100, 1504018), (2, 1504038), (2, 1504044)})
-# The time of a portion of the history, which one task of agoranomos_meta_ads_daily takes, within
-# its execution_timeout of two hours: a portion starts no account PORTION_STARTS seconds after the
-# load began, and leaves the accounts that it has not reached to the next portion, which the plan
-# gives them; a report run of a portion that has not completed PORTION_ENDS seconds after the load
-# began fails its account; the half hour after it is for dlt to write what the load read. A daily
-# load has no such time: its 28 days go synchronously.
-PORTION_STARTS = 60 * 60
-PORTION_ENDS = 90 * 60
+# The time of a load of agoranomos_meta_ads_daily, daily or a portion of the history, within the
+# execution_timeout of two hours of its task, as the load writes nothing before it has read every
+# account, and a task that the timeout stops loses them all: a load starts no account LOAD_STARTS
+# seconds after it began; a portion leaves the accounts that it has not reached to the next
+# portion, which the plan gives them, and a daily load fails them, so that its run fails and the
+# next daily load takes their days, first. A report run that would not complete, or a wait for the
+# limits of Meta that would not end, LOAD_ENDS seconds after the load began fails its account; the
+# half hour after it is for dlt to write what the load read. Three tries of the task, with the
+# waits between them, end within the dagrun_timeout of seven hours, long before the next day.
+LOAD_STARTS = 60 * 60
+LOAD_ENDS = 90 * 60
 # The time of a load of the short cycle, within the execution_timeout of 20 minutes of its task in
-# agoranomos_meta_ads_intraday: a report run that has not completed INTRADAY_ENDS seconds after the
-# load began fails its account, which the next cycle reads again, and the five minutes after it are
-# for dlt.
+# agoranomos_meta_ads_intraday: a report run that has not completed, or a wait for the limits of
+# Meta that has not ended, INTRADAY_ENDS seconds after the load began fails its account, which the
+# next cycle reads again, and the five minutes after it are for dlt.
 INTRADAY_ENDS = 15 * 60
 # The values of effective_status, every value that the references of the edges and the objects
 # list as of November 2026: the edges campaigns and adsets of an ad account, and the field
@@ -502,7 +508,10 @@ def settings() -> Settings:
     if not token:
         raise MetaAdsError(f"{TOKEN} in .env is empty: put the token of the system user there")
     if not SECRET_FORM.fullmatch(token):
-        raise MetaAdsError(f"{TOKEN} in .env is not one word without spaces or quotes")
+        raise MetaAdsError(
+            f"{TOKEN} in .env is not one word of printable ASCII without spaces, quotes or "
+            "angle brackets"
+        )
     if (app_id is None) != (secret is None):
         raise MetaAdsError(
             f"{APP_ID} and {APP_SECRET} in .env go together, for a token that expires, or both "
@@ -511,7 +520,10 @@ def settings() -> Settings:
     if app_id is not None and not APP_ID_FORM.fullmatch(app_id):
         raise MetaAdsError(f"{APP_ID} in .env is the digits of the App ID")
     if secret is not None and not SECRET_FORM.fullmatch(secret):
-        raise MetaAdsError(f"{APP_SECRET} in .env is not one word without spaces or quotes")
+        raise MetaAdsError(
+            f"{APP_SECRET} in .env is not one word of printable ASCII without spaces, quotes or "
+            "angle brackets"
+        )
     return Settings(token, app_id, secret)
 
 
@@ -819,8 +831,9 @@ class Api:
         self.secrets = secrets
         self.client = Client(**CLIENT)
         self.requests = 0
-        # The moment, by monotonic(), by which a report run of a portion or of the short cycle
-        # completes, or None, and what the failure of an account says when it passes.
+        # The moment, by monotonic(), by which a report run completes and a wait for the limits of
+        # Meta ends, in a load with a time, or None, and what the failure of an account says when
+        # it passes.
         self.deadline: float | None = None
         self.out_of_time = ""
         self.headers: dict[str, str] = {}
@@ -856,13 +869,20 @@ class Api:
     def pause(self, subject: str, found: Usage, wait: float | None = None) -> None:
         """Log the use that an answer gives, and wait when it passes PAUSE_AT percent, or for wait,
         as after an error of throttling: for the reset time that a header gives, or THROTTLE_WAIT,
-        never longer than MAX_WAIT."""
+        never longer than MAX_WAIT. A wait that would not end before the deadline fails the
+        account instead."""
         log.info("%s: %s", subject, found.text)
         if wait is None and (found.percent is None or found.percent <= PAUSE_AT):
             return
         error = wait is not None
         wait = min(wait if error else found.reset or THROTTLE_WAIT, MAX_WAIT)
         percent = "?" if found.percent is None else f"{found.percent:g}"
+        if self.deadline is not None and monotonic() + wait > self.deadline:
+            raise self.fail(
+                subject,
+                f"a wait of {wait:g} s for the limits of Meta would not have ended when "
+                f"{self.out_of_time}",
+            )
         if error:
             log.warning(
                 "%s: waiting %d s because of the error, not the use of the account (at %s%%)",
@@ -984,8 +1004,18 @@ def current_token(
     token that expires, the newest that a refresh gave, from the Variable, while it came from the
     token of .env and is younger than REFRESH_AFTER, or else a new one, which a refresh of it
     gives and the Variable then keeps. A token of .env whose age the Variable does not know is
-    refreshed at once. A refresh that fails fails the load."""
+    refreshed at once. A refresh that fails fails the load. A token that never expires keeps
+    nothing in Airflow: the load deletes the Variable that the refreshes of a token that expires
+    left, as after the App ID and the App Secret left .env, so that no token stays where nothing
+    uses it."""
     if not config.expiring:
+        if variables is not None and variables.get(VARIABLE, default=None) is not None:
+            variables.delete(VARIABLE)
+            log.info(
+                "The token of Meta in .env never expires: deleted the Airflow Variable %s, which "
+                "kept the token that a refresh gave",
+                VARIABLE,
+            )
         return config.token
     if variables is None:
         raise MetaAdsError("a token that expires needs the Variables of Airflow, to keep it")
@@ -1114,8 +1144,8 @@ def poll(api: Api, subject: str, run_id: str) -> dict:
     """The answer of the report run at which it ends: Job Completed at 100 percent, Job Skipped,
     or Job Failed, which is read once more without fields, so that it carries the fields of its
     error, which Meta returns by default. A run that has not ended after REPORT_TIMEOUT seconds of
-    waits, or that would not end before api.deadline, the time of a portion or of the short cycle,
-    fails the account with api.out_of_time."""
+    waits, or that would not end before api.deadline, the time of the load, fails the account with
+    api.out_of_time."""
     waited, wait = 0, POLL_FIRST
     while waited < REPORT_TIMEOUT:
         if api.deadline is not None and monotonic() + wait > api.deadline:
@@ -1384,11 +1414,14 @@ def load(
     asset of the load, or None; variables the Variables of Airflow, which keep a token that
     expires; mask hides a token that a refresh gives in the logs of Airflow. With a portion, the
     load takes the days of the portion of its accounts, or of every account, with the kind history,
-    and leaves the watermarks as they were; it starts no account PORTION_STARTS seconds after it
-    began, and leaves those to the next portion, and a report run that has not completed
-    PORTION_ENDS seconds after it began fails its account. When an account failed, the load takes
-    the other accounts and raises AccountsFailed at the end; when every account failed, it writes
-    the journal alone."""
+    and leaves the watermarks as they were. A load starts no account LOAD_STARTS seconds after it
+    began: a portion leaves those to the next portion, and a daily load fails them. A daily load
+    takes the accounts furthest behind first, by the last day that the core accepted or the journal
+    gives, an account that no load took first of all, so that the accounts that the time of one
+    load left out go first in the next. A report run that would not complete, or a wait for the
+    limits of Meta that would not end, LOAD_ENDS seconds after the load began fails its account.
+    When an account failed, the load takes the other accounts and raises AccountsFailed at the end;
+    when every account failed, it writes the journal alone."""
     warn_of_the_sunset(now)
     named = accounts(extensions)
     wanted = named
@@ -1412,15 +1445,31 @@ def load(
         read: dict[str, Read] = {}
         failed: dict[str, MetaAdsError] = {}
         left: list[str] = []
-        began = monotonic()
-        if portion is not None:
-            api.deadline = began + PORTION_ENDS
-            api.out_of_time = (
-                f"the time of the portion ran out, {PORTION_ENDS // 60} minutes after the load "
-                "began; a later portion asks again"
+        if portion is None:
+            # The accounts furthest behind first, and those that no load took before them.
+            wanted = sorted(
+                wanted, key=lambda account_id: last_day(account_id, core, journal) or date.min
             )
+        began = monotonic()
+        api.deadline = began + LOAD_ENDS
+        api.out_of_time = (
+            f"the time of the portion ran out, {LOAD_ENDS // 60} minutes after the load began; a "
+            "later portion asks again"
+            if portion is not None
+            else f"the time of the daily load ran out, {LOAD_ENDS // 60} minutes after it began; "
+            "the next daily load takes its days"
+        )
         for account_id in wanted:
-            if portion is not None and (read or failed) and monotonic() - began >= PORTION_STARTS:
+            if (read or failed) and monotonic() - began >= LOAD_STARTS:
+                if portion is None:
+                    # In the journal as failed, so that the run fails and the next load takes its
+                    # days, first.
+                    failed[account_id] = api.fail(
+                        f"Meta ad account {account_id}",
+                        f"not read, as the daily load starts no account {LOAD_STARTS // 60} "
+                        "minutes after it began; the next daily load takes its days first",
+                    )
+                    continue
                 # Not read and not in the journal: the plan gives it to the next portion.
                 left.append(account_id)
                 continue
@@ -1488,7 +1537,7 @@ def load(
         log.warning(
             "The portion ran out of its time, %d minutes, after %d accounts: the next portion "
             "takes %s",
-            PORTION_STARTS // 60,
+            LOAD_STARTS // 60,
             len(read) + len(failed),
             ", ".join(left),
         )

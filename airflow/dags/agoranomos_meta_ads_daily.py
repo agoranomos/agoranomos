@@ -9,15 +9,20 @@ from 28 days back when that is earlier, to yesterday in its time zone, the last 
 first load too (agoranomos_pipelines/meta_ads.py), with the totals of each account by day for G0a
 of ADR-0035. It signs in with the token of a system user in META_ADS_ACCESS_TOKEN, and, for a token
 that expires, refreshes it with META_ADS_APP_ID and META_ADS_APP_SECRET and keeps the newest one in
-an Airflow Variable. Each load updates the asset of its insights, and a scheduled one keeps the
-watermark of each account in the asset state store of that asset, as a cache of the warehouse. The
-transform after a load takes it through dbt/models/staging/meta_ads/ into the core and the marts.
+an Airflow Variable, which a load without them deletes. Each load updates the asset of its
+insights, and a scheduled one keeps the watermark of each account in the asset state store of that
+asset, as a cache of the warehouse. The transform after a load takes it through
+dbt/models/staging/meta_ads/ into the core and the marts.
 
 A run with the parameters window_from and window_to, and accounts, loads a portion of the history
 (ADR-0038, "The first load"): the days from window_from to window_to of those accounts, or of
 every account when accounts is empty, through report runs, as a load of the kind history, which
 leaves the watermarks as they were, and leaves to the next portion the accounts that it has not
-reached within an hour, so that a portion ends within the timeout of its task.
+reached within an hour, so that a portion ends within the timeout of its task. A daily load has the
+same hour: it takes the accounts furthest behind first, and fails those that it has not reached
+within the hour, which the next daily load takes first; in either, a report run or a wait for the
+limits of Meta that would end more than 90 minutes after the load began fails its account
+(meta_ads.LOAD_STARTS, meta_ads.LOAD_ENDS).
 agoranomos_meta_ads_history starts such runs, a quarter at a time, and a person may start one from
 the form of the run to load a period again.
 
@@ -141,7 +146,9 @@ def load_meta_ads() -> str | None:
         "retry_delay": timedelta(minutes=10),
         "retry_exponential_backoff": 2.0,
         "max_retry_delay": timedelta(minutes=20),
-        # The waits of throttling and the report runs, up to an hour each, take long.
+        # The waits of throttling and the report runs, up to an hour each, take long: the load
+        # starts no account after an hour, and ends its waits within 90 minutes, which leaves
+        # half an hour for dlt (meta_ads.LOAD_STARTS, meta_ads.LOAD_ENDS).
         "execution_timeout": timedelta(hours=2),
     },
     tags=["agoranomos", "meta_ads"],
