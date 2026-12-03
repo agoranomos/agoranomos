@@ -133,9 +133,16 @@ def test_the_image_starts_from_the_pinned_official_image():
 # airflow/requirements.txt pins them, so that every machine builds the same image.
 DLT_DEPENDENCIES = {"giturlparse", "pathvalidate", "requirements-parser", "semver", "simplejson"}
 # The packages pinned above the constraints of Airflow for a security fix, with the first version
-# that has it, such as "certifi": (2026, 10, 18) for GHSA-6q48-6c7w-9gw2, which the constraints
-# of Airflow 3.3.2 lacked. The constraints of Airflow 3.4.0 need none.
-OVERRIDES: dict[str, tuple[int, ...]] = {}
+# that has it, as the constraints of Airflow 3.4.0 lack it: GHSA-vvf4-9x63-8xvv of dnspython and
+# GHSA-mmhr-3c5m-f64f of soupsieve. tests/stack/test_airflow_image.py checks that each stays in the
+# ranges that the installed packages declare for it.
+OVERRIDES: dict[str, tuple[int, ...]] = {
+    "dnspython": (2, 9, 2),
+    "soupsieve": (4, 0),
+}
+# pip, which the constraints leave open, with the first version whose copies of msgpack and urllib3
+# have the fixes of CVE-2026-114613, GHSA-6v7p-g79w-8964, CVE-2026-97687 and CVE-2026-97689.
+PIP_FIXED = (26, 3)
 
 
 def test_airflow_gets_dlt_cosmos_and_apprise_under_its_constraints():
@@ -146,7 +153,7 @@ def test_airflow_gets_dlt_cosmos_and_apprise_under_its_constraints():
         "dlt",
         "astronomer-cosmos",
         "apprise",
-    } | DLT_DEPENDENCIES | set(OVERRIDES)
+    } | DLT_DEPENDENCIES | set(OVERRIDES) | {"pip"}
     # dlt keeps the extra that its postgres destination needs.
     extra = r"^dlt\[[^\]]*\bpostgres\b[^\]]*\]=="
     assert re.search(extra, requirements.read_text(encoding="utf-8"), flags=re.MULTILINE)
@@ -160,11 +167,19 @@ def test_the_overrides_of_the_constraints_keep_their_fix():
     # The Dockerfile takes exactly these lines out of the constraints, and the pin of each stays at
     # or above the version with the fix, also when Renovate moves it.
     text = dockerfile()
-    taken_out = re.findall(r"grep -v '\^([a-z0-9-]+)==' \"\$\{HOME\}/constraints\.txt\"", text)
+    grep = re.search(r"grep -v((?: -e '\^[a-z0-9-]+==')+) \"\$\{HOME\}/constraints\.txt\"", text)
+    taken_out = re.findall(r"'\^([a-z0-9-]+)=='", grep.group(1)) if grep else []
     assert taken_out == sorted(OVERRIDES)
     pinned = pins(AIRFLOW / "requirements.txt")
     for name, fixed in OVERRIDES.items():
         assert tuple(int(part) for part in pinned[name].split(".")) >= fixed, name
+
+
+def test_pip_keeps_the_fixes_of_its_own_packages():
+    # The constraints leave pip open, so requirements.txt moves it from the version of the base
+    # image.
+    pinned = pins(AIRFLOW / "requirements.txt")["pip"]
+    assert tuple(int(part) for part in pinned.split(".")) >= PIP_FIXED
 
 
 def test_dbt_has_a_locked_environment_of_its_own():
