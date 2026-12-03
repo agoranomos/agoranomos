@@ -2317,7 +2317,7 @@ restore_report() {
       fi
       ;;
     restored)
-      error_line "restore stopped. Restored from $restore_name: $restored, all of them; the stack did not come up. ./agoranomos status and ./agoranomos logs <service> show why. If db-init stopped on a migration that this checkout does not have, the checkout is newer than the backup: check out the release that took it, then run ./agoranomos up. Otherwise fix the cause that they show, then run ./agoranomos up"
+      error_line "restore stopped. Restored from $restore_name: $restored, all of them; the stack did not come up. ./agoranomos status and ./agoranomos logs <service> show why. If db-init stopped on a migration that this checkout does not have, a newer release took the backup: check out that release, then run ./agoranomos up. Otherwise fix the cause that they show, then run ./agoranomos up"
       ;;
   esac
 }
