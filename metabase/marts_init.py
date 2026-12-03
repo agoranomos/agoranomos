@@ -48,10 +48,9 @@ views of ops read, the job builds the views and tables of ops of the base packag
 too, in a dbt build of their own, with the two tables of staging that ops.ops_rates reads, the
 rates of the file of the deployment, with the view of staging that it takes them from, and the
 currencies of the listed accounts, which the view reads in place of the views of staging so that
-it stays through a run of the transform: the Ops collection
-of metabase-init reads them (ops.py, ADR-0029), and a view that the release adds, or a column that
-it adds to one, would otherwise make a question of Pipeline health fail until the next run of the
-transform, up to a day later. dbt
+it stays through a run of the transform: the Ops collection of metabase-init reads them (ops.py,
+ADR-0029), and a view that the release adds, or a column that it adds to one, would otherwise make
+a question of Pipeline health fail until the next run of the transform, up to a day later. dbt
 builds them again on every run of the transform anyway, as the override of the views is for marts
 alone. A build of them that fails is a warning and no failure, as the views of marts are built:
 the questions on such a view show the error of PostgreSQL until a run of the transform builds it,
