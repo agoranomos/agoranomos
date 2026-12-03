@@ -55,7 +55,7 @@ jobs:
       contents: read
     env:
       # renovate: datasource=github-releases depName=docker/compose
-      COMPOSE_VERSION: v5.8.0
+      COMPOSE_VERSION: v5.8.1
       AGORANOMOS_PROFILE: ${{ inputs.profile || 'agency' }}
       AGORANOMOS_PROFILE_DAYS: ${{ inputs.days }}
     steps:
