@@ -5,6 +5,10 @@
 -- on its platform, such as a responsive search ad of Google, shows its ID. The conversions of the
 -- primary actions and their value are none at this level: the conversions by action of ads are a
 -- module (ADR-0036).
+-- The IDs of the campaign, the ad group and the ad are those of the fact as text, the IDs as text
+-- of the dimensions by their checks, so that a question that groups the IDs and leaves out the
+-- names reads no dimension: the planner drops a left join on a unique key whose columns nothing
+-- reads, and the card Ads groups the IDs first (metabase/advertising.py).
 -- The test of the ads against their ad groups reads the view of ad groups, which dbt orders before
 -- it: depends_on: {{ ref('ad_stats_ad_group_daily') }}
 select
@@ -15,11 +19,11 @@ select
     c.client_name,
     a.account_id,
     a.account_name,
-    m.campaign_id_text as campaign_id,
+    cast(f.campaign_id as text) as campaign_id,
     m.campaign_name,
-    g.ad_group_id_text as ad_group_id,
+    cast(f.ad_group_id as text) as ad_group_id,
     g.ad_group_name,
-    d.ad_id_text as ad_id,
+    cast(f.ad_id as text) as ad_id,
     coalesce(d.ad_name, d.ad_id_text) as ad_name,
     cast(f.currency as text) as currency,
     f.impressions,

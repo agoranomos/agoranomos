@@ -306,6 +306,45 @@ def grouped(
     )
 
 
+# The card Ads: the IDs that its sums are grouped by first, and the marts of the entities that
+# then give their names, each with its alias and the IDs that it is joined on.
+AD_IDS = ("platform", "account_id", "campaign_id", "ad_group_id", "ad_id")
+AD_NAMES = (
+    ("c", "ad_campaigns", ("platform", "account_id", "campaign_id"), ("campaign_name",)),
+    ("g", "ad_groups", ("platform", "account_id", "ad_group_id"), ("ad_group_name",)),
+    ("a", "ads", ("platform", "account_id", "ad_group_id", "ad_id"), ("ad_name", "ad_state")),
+)
+
+
+def grouped_by_ids(mart: str, sums: tuple[str, ...], selected: list[str], order: str) -> str:
+    """A question of the statistics of the ads by the names and the state of their campaign, ad
+    group and ad, as grouped() by those columns would give it, but grouped by the IDs first and
+    then named. The view of ads takes the IDs from the fact and the names from the dimensions,
+    so the first grouping reads no dimension when no filter names one: the planner drops their
+    joins, and only the sums of each ad, not each of its days, meet the names. Each name comes
+    from the mart of its entity on the same IDs as the view joins it, so a row has the same name
+    as in the view, none where the view has none, and each total is the same."""
+    names = [f"{alias}.{column}" for alias, _, _, columns in AD_NAMES for column in columns]
+    joins = [
+        f"LEFT JOIN {MART_SCHEMA}.{entity} AS {alias} ON "
+        + " AND ".join(f"{alias}.{key} = s.{key}" for key in keys)
+        for alias, entity, keys, _ in AD_NAMES
+    ]
+    return sql(
+        "WITH s AS (",
+        "SELECT " + ", ".join([*AD_IDS, *totals(*sums)]),
+        f"FROM {MART_SCHEMA}.{mart}",
+        where(mart),
+        f"GROUP BY {', '.join(AD_IDS)}",
+        ")",
+        "SELECT " + ", ".join([*names, *selected]),
+        "FROM s",
+        *joins,
+        f"GROUP BY {', '.join(names)}",
+        f"ORDER BY {order}",
+    )
+
+
 def questions(kpis: Mapping[str, metrics.Declared]) -> tuple[dict[str, Any], ...]:
     """The questions of the dashboard, by tab and in the order of its cards, with their place on
     its grid of 24 columns, from the KPIs that the marts declare, by their slugs. key is the key of
@@ -347,6 +386,18 @@ def questions(kpis: Mapping[str, metrics.Declared]) -> tuple[dict[str, Any], ...
         "roas",
     )
     lower_kpi_sql = [ratio(k) for k in (ctr, cpc, cpa, roas)]
+    # The columns that the totals and the KPIs of the card Ads add up, which it sums by ad first.
+    lower_sums = tuple(
+        dict.fromkeys(
+            [
+                "spend_reporting",
+                "impressions",
+                "clicks",
+                "conversions",
+                *(c for k in (ctr, cpc, cpa, roas) for c in (k.numerator, k.denominator)),
+            ]
+        )
+    )
 
     def trend(key: str, name: str, description: str, mart: str, column: str, select: str, at: int):
         return {
@@ -709,9 +760,9 @@ def questions(kpis: Mapping[str, metrics.Declared]) -> tuple[dict[str, Any], ...
             "display": "table",
             "mart": AD_STATS_OF_ADS,
             "columns": ("campaign_name", "ad_group_name", "ad_name", "ad_state", *lower_measures),
-            "query": grouped(
+            "query": grouped_by_ids(
                 AD_STATS_OF_ADS,
-                ("campaign_name", "ad_group_name", "ad_name", "ad_state"),
+                lower_sums,
                 [*lower_results, *lower_kpi_sql],
                 "spend_reporting DESC",
             ),
