@@ -14,11 +14,15 @@
 -- * The days that a run computes: those of the windows of the loads of the rates that it reads,
 --   each of which takes the last 14 days again (ADR-0042), so that a rate that a source publishes
 --   late, or corrects, replaces a carried one; every day after the last that the table holds, to
---   the last day of those windows and of the windows of the facts of the run; and the days of the
---   windows of the facts that the table does not hold for the currency of their account, as for
---   the history of a new account. A run computes every day when the table holds no row of the
---   reporting currency, as on the first run or after a change of AGORANOMOS_REPORTING_CURRENCY, and
---   when the var recompute_rates is true.
+--   the last day of those windows, of the windows of the facts of the run and of the table in any
+--   reporting currency; and the days of the windows of the facts that the table does not hold for
+--   the currency of their account, as for the history of a new account. A run computes every day
+--   when the table holds no row of the reporting currency, as on the first run or after a change of
+--   AGORANOMOS_REPORTING_CURRENCY, and when the var recompute_rates is true. The last day of the
+--   table in any reporting currency reaches each day of the facts of the core, as each run wrote a
+--   rate for the days of its windows: so after a change of the reporting currency the new one takes
+--   a rate of the days of the facts that no window of the run covers, as the partial day of today
+--   of a load of the kind intraday that an earlier run wrote (ADR-0051).
 -- * The rates that a day takes: those that staging reads, on the days of the windows of the loads
 --   of the rates, and those that the table holds as published, on the other days, as the raw layer
 --   keeps only the loads that the core has not accepted (ADR-0035), each source in its place in
@@ -124,7 +128,7 @@ bounds as (
         greatest(
             (select max(day) from read_days),
             (select max(report_date) from window_days),
-            (select max(rate_date) from existing)
+            (select max(rate_date) from {{ this }})
         ) as last_day
 ),
 

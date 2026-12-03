@@ -37,6 +37,20 @@ def test_pg_stat_statements_is_loaded(env):
         assert result.stdout.strip() == "t"
 
 
+def test_both_instances_run_with_data_checksums(env):
+    # ADR-0035 and ADR-0047 rely on the checksums of the data pages being on: the default of
+    # PostgreSQL 18, which no initdb argument of the stack sets, so a change of the image or of its
+    # initialization would turn them off without any other test noticing. platform-db holds the
+    # database of Airflow.
+    for service, password, database in (
+        ("warehouse-db", env["WAREHOUSE_POSTGRES_PASSWORD"], "warehouse"),
+        ("platform-db", env["PLATFORM_POSTGRES_PASSWORD"], "airflow"),
+    ):
+        result = psql(service, "postgres", password, database, "SHOW data_checksums")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "on", f"{service}: data_checksums is {result.stdout!r}"
+
+
 def test_application_databases_have_their_own_owners(env):
     result = psql(
         "platform-db",

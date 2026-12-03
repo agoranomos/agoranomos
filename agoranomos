@@ -1190,18 +1190,16 @@ EOF
     '' | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
     *) problem "GOOGLE_ADS_LOGIN_CUSTOMER_ID in .env must be the ten digits of a manager account of Google Ads, without hyphens, or empty" ;;
   esac
-  # Meta (ADR-0050): the form of the token and of the App Secret, one word without spaces, quotes
-  # or angle brackets, as the load checks it, and never their values, which no message prints; the
-  # App ID is digits, and goes with the App Secret and the token, for a token that expires.
+  # Meta (ADR-0050): the form of the token and of the App Secret, as the load checks it, and never
+  # their values, which no message prints; the App ID is digits, and goes with the App Secret and
+  # the token, for a token that expires.
   meta_token=$(setting META_ADS_ACCESS_TOKEN '')
   meta_app_id=$(setting META_ADS_APP_ID '')
   meta_app_secret=$(setting META_ADS_APP_SECRET '')
-  case "$meta_token" in
-    *[[:space:][:cntrl:]\"\'\<\>]*) problem "META_ADS_ACCESS_TOKEN in .env must be the token of the system user of Meta, one word without spaces or quotes" ;;
-  esac
-  case "$meta_app_secret" in
-    *[[:space:][:cntrl:]\"\'\<\>]*) problem "META_ADS_APP_SECRET in .env must be the App Secret of the app of Meta, one word without spaces or quotes" ;;
-  esac
+  meta_secret_form "$meta_token" ||
+    problem "META_ADS_ACCESS_TOKEN in .env must be the token of the system user of Meta, one word of printable ASCII without spaces, quotes or angle brackets"
+  meta_secret_form "$meta_app_secret" ||
+    problem "META_ADS_APP_SECRET in .env must be the App Secret of the app of Meta, one word of printable ASCII without spaces, quotes or angle brackets"
   case "$meta_app_id" in
     *[!0-9]*) problem "META_ADS_APP_ID in .env must be the digits of the App ID of the app of Meta, or empty" ;;
   esac
@@ -2317,7 +2315,7 @@ restore_report() {
       fi
       ;;
     restored)
-      error_line "restore stopped. Restored from $restore_name: $restored, all of them; the stack did not come up. ./agoranomos status and ./agoranomos logs <service> show why, and ./agoranomos up starts it again"
+      error_line "restore stopped. Restored from $restore_name: $restored, all of them; the stack did not come up. ./agoranomos status and ./agoranomos logs <service> show why. If db-init stopped on a migration that this checkout does not have, a newer release took the backup: check out that release, then run ./agoranomos up. Otherwise fix the cause that they show, then run ./agoranomos up"
       ;;
   esac
 }
@@ -2913,6 +2911,19 @@ cmd_mcp() {
   running_service ai ||
     die "the container ai is not running: ./agoranomos up starts it"
   compose exec -T ai /opt/agoranomos/ai/mcp.sh "$1"
+}
+
+# Whether $1, a token or an App Secret of Meta, has the form that SECRET_FORM of
+# agoranomos_pipelines/meta_ads.py gives (ADR-0050): one word of printable ASCII without a quote or
+# an angle bracket. An empty value passes, as the other rules of preflight check it.
+meta_secret_form() {
+  [ -n "$1" ] || return 0
+  if printf '%s' "$1" | LC_ALL=C grep -q '[^!-~]'; then
+    return 1
+  fi
+  case "$1" in
+    *[\"\'\<\>]*) return 1 ;;
+  esac
 }
 
 # What is wrong with the form of a token of TikTok, $1, or nothing: one word of printable ASCII

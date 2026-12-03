@@ -9,12 +9,16 @@
 # build.
 FROM us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.15.0@sha256:7e4f7bfd93ccec33c066563a4ca700572e4ce95a8d45ba18577df8ee50b9481a AS toolbox
 
-FROM python:3.13.16-slim-trixie@sha256:3dd7cc108ec1493442514f5c2a871af6af0ec31d768ff6e378a93340c3b3db5f
+FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 # astro-airflow-mcp and its dependencies, from the lock file with hashes, with no other package.
+# Then pip leaves the image: the servers install nothing, and pip carries copies of packages of its
+# own, such as urllib3, certifi and a part of setuptools, which no lock file of ours moves and which
+# Trivy reports when they have a vulnerability.
 COPY requirements.txt /tmp/agoranomos/requirements.txt
 RUN pip install --no-cache-dir --no-deps --require-hashes -r /tmp/agoranomos/requirements.txt \
     && pip check \
+    && pip uninstall --yes pip \
     && rm -rf /tmp/agoranomos
 
 COPY --from=toolbox /toolbox /usr/local/bin/toolbox

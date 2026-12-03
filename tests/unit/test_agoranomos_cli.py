@@ -3988,8 +3988,10 @@ def test_a_stack_that_does_not_start_after_the_restore_says_that_the_databases_a
     assert message in result.stderr
     assert (
         f"restore stopped. Restored from {BACKUP}: warehouse airflow metabase, all of them; the "
-        "stack did not come up. ./agoranomos status and ./agoranomos logs <service> show why, "
-        "and ./agoranomos up starts it again"
+        "stack did not come up. ./agoranomos status and ./agoranomos logs <service> show why. If "
+        "db-init stopped on a migration that this checkout does not have, a newer release took the "
+        "backup: check out that release, then run ./agoranomos up. Otherwise "
+        "fix the cause that they show, then run ./agoranomos up"
     ) in result.stderr
 
 
@@ -4786,6 +4788,19 @@ META_SECRET = "app-secret-app-secret-app-secret"
             "META_ADS_ACCESS_TOKEN",
         ),
         ({"META_ADS_ACCESS_TOKEN": f"<{META_TOKEN}>"}, "stop", "META_ADS_ACCESS_TOKEN"),
+        # B10: the load takes printable ASCII only, so the script stops on a letter beyond it.
+        ({"META_ADS_ACCESS_TOKEN": f"{META_TOKEN}é"}, "stop", "META_ADS_ACCESS_TOKEN"),
+        ({"META_ADS_ACCESS_TOKEN": f"{META_TOKEN}ж"}, "stop", "META_ADS_ACCESS_TOKEN"),
+        ({"META_ADS_ACCESS_TOKEN": f"{META_TOKEN}.-_~!|$%"}, "pass", "META_ADS"),
+        (
+            {
+                "META_ADS_ACCESS_TOKEN": META_TOKEN,
+                "META_ADS_APP_ID": "123456789012345",
+                "META_ADS_APP_SECRET": f"{META_SECRET}é",
+            },
+            "stop",
+            "META_ADS_APP_SECRET",
+        ),
         (
             {"META_ADS_ACCESS_TOKEN": META_TOKEN, "META_ADS_APP_ID": "123456789012345"},
             "stop",
@@ -4823,6 +4838,20 @@ def test_preflight_checks_the_form_of_the_settings_of_meta_and_never_prints_them
     check_limit(result, outcome, word)
     for secret in (META_TOKEN, META_SECRET):
         assert secret not in result.stdout + result.stderr
+
+
+def test_the_form_of_preflight_for_meta_is_that_of_the_load():
+    # B10: meta_secret_form of the script takes one word of printable ASCII without a quote or an
+    # angle bracket, and so does SECRET_FORM of the load, which this pins.
+    source = (REPO_ROOT / "airflow/dags/agoranomos_pipelines/meta_ads.py").read_text(
+        encoding="utf-8"
+    )
+    [pattern] = re.findall(r'^SECRET_FORM = re\.compile\(r"(.+)"\)$', source, re.MULTILINE)
+    taken = {chr(code) for code in range(0x110000) if re.fullmatch(pattern, chr(code))}
+    assert taken == {chr(code) for code in range(0x21, 0x7F)} - set("\"'<>")
+    script = (REPO_ROOT / "agoranomos").read_text(encoding="utf-8")
+    assert "LC_ALL=C grep -q '[^!-~]'; then\n    return 1" in script
+    assert "*[\\\"\\'\\<\\>]*) return 1 ;;" in script
 
 
 # A stand-in of a token of TikTok, made up here with low entropy: a real one would be a secret.
