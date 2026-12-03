@@ -542,3 +542,35 @@ jobs:
             esac
             sleep 60
           done
+
+  # A failure of a scheduled run reaches no one otherwise: open an issue, or comment on the one that
+  # is still open. This job alone has issues: write, runs the gh command of the runner with the
+  # token of the run, and puts nothing from the run into the issue but the link to it. The same
+  # job is in the other scheduled workflows.
+  report:
+    name: Report a failure of the schedule
+    needs: [passed]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Scheduled run failed: $WORKFLOW"
+          body="The scheduled run of the workflow $WORKFLOW failed: $RUN_URL"
+          # In two steps, so that a failed request stops the job and does not read as no issue.
+          open=$(gh issue list --repo "$REPOSITORY" --state open --limit 100 \
+            --json number,title --jq ".[] | select(.title == \"$title\") | .number")
+          number=$(printf '%s\n' "$open" | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$REPOSITORY" --title "$title" --body "$body"
+          fi
