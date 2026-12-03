@@ -7,7 +7,12 @@
     is built again (marts_view.sql). dbt runs nothing when it parses the project, and the rows
     are then none. A column of the seed that the table of the seed does not hold yet, as in a
     warehouse of an earlier release before the transform has loaded the seed of this one, reads as
-    none: marts-init builds the views before any run of the transform. -#}
+    none: marts-init builds the views before any run of the transform. The rows are one for each
+    platform, by DISTINCT ON, which the seed is anyway: PostgreSQL then knows that a left join on
+    the platform finds at most one row, and drops the join, and that of the accounts before it,
+    from a question that reads none of their columns, as it drops those of the dimensions on their
+    keys. A list of values alone proves no such thing, so each row read the accounts and the
+    platforms. -#}
 {% macro platforms(seed) -%}
     {%- set columns = ['platform', 'platform_name', 'kind', 'mimics', 'is_demo', 'restatement_window_days'] -%}
     {%- set rows = [] -%}
@@ -22,7 +27,8 @@
         ) -%}
         {%- set rows = found.rows -%}
     {%- endif -%}
-    {%- if rows | length == 0 -%}
+(select distinct on (platform) * from
+    {%- if rows | length == 0 %}
 (select
     cast(null as text) as platform,
     cast(null as text) as platform_name,
@@ -31,7 +37,7 @@
     cast(null as boolean) as is_demo,
     cast(null as bigint) as restatement_window_days
 where false)
-    {%- else -%}
+    {%- else %}
 (values
     {%- for row in rows %}
     (
@@ -43,7 +49,7 @@ where false)
     ){% if not loop.last %},{% endif %}
     {%- endfor %}
 )
-    {%- endif %} as p ({{ columns | join(', ') }})
+    {%- endif %} as v ({{ columns | join(', ') }})) as p
 {%- endmacro %}
 
 
