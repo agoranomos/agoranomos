@@ -6,6 +6,8 @@ decision-makers: Andrei Gromov
 
 # Connect Meta with an app and a system user of the deployment
 
+Superseded in part by [ADR-0060](0060-compare-impressions-and-spend-in-g0a.md): the bullet "G0a", for the share of Google, which is no longer zero, and the value that the stand S6 was to set, as G0a compares the impressions and the spend only, with 0.01 for Meta. The rest of this record stays accepted.
+
 Superseded in part by [ADR-0055](0055-read-each-day-at-the-end-of-its-window-and-keep-the-loads.md): `last accepted day + 1` in the window of a daily load of "The windows and the history", which becomes `last accepted day + 2 − 28`, so that each day that a stop leaves is read again at the full age of its window. The rest of this record stays accepted.
 
 ## Context and Problem Statement
