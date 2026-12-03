@@ -841,7 +841,9 @@ def test_a_new_reporting_currency_takes_the_history_of_the_rates_again(
             f"WHERE source = 'demo_fx' AND load_id = '{load_id}'",
         )
         assert pinned == ["history", "pinned", window_from, window_to], pinned
-        # A run in GBP: every day of the facts has a rate into GBP, and Ops names none without.
+        # A run in GBP: every day of the facts has a rate into GBP, and Ops names none without,
+        # also a partial day of today that a load of the kind intraday brought before the test,
+        # which no window of the run covers (ADR-0051).
         dbt_run("history", NEW_CURRENCY, CORE_MODEL, "ops_rates")
         assert table(env, GAPS) == [[NEW_CURRENCY, "", "0"]]
         assert warehouse_output(env, UNRATED_FACTS.format(currency=NEW_CURRENCY)) == "0"

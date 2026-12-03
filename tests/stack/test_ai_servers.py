@@ -275,3 +275,10 @@ def test_the_airflow_user_ai_is_gone_while_its_switch_is_off(env, airflow_url):
         {"username": "ai", "password": env["AIRFLOW_AI_PASSWORD"]},
     )
     assert status == 401
+
+
+def test_the_image_holds_no_pip():
+    # ai/Dockerfile uninstalls pip after the install: the servers run without it.
+    result = compose("exec", "-T", "ai", "python", "-c", "import pip", check=False)
+    assert result.returncode != 0
+    assert "No module named 'pip'" in result.stderr
