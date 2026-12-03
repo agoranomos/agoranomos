@@ -315,6 +315,12 @@ GRANT USAGE ON SCHEMA ops TO metabase_reader;
 ALTER ROLE ai_reader SET default_transaction_read_only = on;
 ALTER ROLE ai_reader SET statement_timeout = '1min';
 ALTER ROLE ai_reader SET idle_in_transaction_session_timeout = '1min';
+-- A transaction ends after two minutes whatever it runs: twice the statement timeout, for the one
+-- statement at a time that an AI client sends. work_mem is 4MB, the lowest value of the formula of
+-- the warehouse (ADR-0040), so that the role never gets more for a sort or a hash than the
+-- instance gives at its smallest, and less than it at a larger limit (ADR-0043).
+ALTER ROLE ai_reader SET transaction_timeout = '2min';
+ALTER ROLE ai_reader SET work_mem = '4MB';
 ALTER ROLE ai_reader CONNECTION LIMIT 3;
 -- As for metabase_reader, the planner of a question over the views of the marts reorders up to 12
 -- relations (ADR-0037).
