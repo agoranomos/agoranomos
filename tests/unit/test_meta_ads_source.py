@@ -369,7 +369,7 @@ class Variables:
     """The Variables of Airflow, as airflow.sdk.Variable of Airflow 3.3.2 takes them."""
 
     def __init__(self):
-        self.values, self.sets = {}, []
+        self.values, self.sets, self.deletes = {}, [], []
 
     def get(self, key, default=None, deserialize_json=False):
         value = self.values.get(key)
@@ -380,6 +380,10 @@ class Variables:
     def set(self, key, value, description=None, serialize_json=False):
         self.sets.append((key, value, description))
         self.values[key] = json.dumps(value) if serialize_json else value
+
+    def delete(self, key):
+        self.deletes.append(key)
+        self.values.pop(key, None)
 
 
 class Cache:
@@ -1595,10 +1599,84 @@ def test_a_portion_leaves_the_accounts_that_it_has_not_reached_within_an_hour(me
     assert module.plan(NOW, extensions) == module.Portion(
         (TWO,), date(2026, 4, 1), date(2026, 6, 30)
     )
-    # A daily load has no such time.
+
+
+def test_a_daily_load_fails_the_accounts_that_it_has_not_reached_within_an_hour(
+    meta, clock, caplog
+):
+    # B9: a daily load has the hour of a portion too, within the two hours of its task, which would
+    # otherwise stop it and lose every account. The accounts that it has not reached fail as
+    # accounts: they are in its journal as failed, the task of the load succeeds for the others,
+    # and check_accounts fails the run (outcome.py).
+    module, state, made, extensions = meta
+    graph = made["graph"]
+
+    def before(method, path, params):
+        if path == f"act_{ONE}/insights" and params["level"] == "ad":
+            clock["at"] += 61 * 60
+        return None
+
+    graph.before = before
+    with pytest.raises(module.AccountsFailed) as raised:
+        module.load(NOW, extensions)
+    assert raised.value.loaded == 1
+    assert str(raised.value) == (
+        f"1 of 2 Meta ad accounts failed, the other 1 is loaded: Meta ad account {TWO}: not read, "
+        "as the daily load starts no account 60 minutes after it began; the next daily load takes "
+        "its days first"
+    )
+    assert not [url for _, url, _ in graph.requests if TWO in url]
+    [(rows, _)] = made["pipelines"][0].runs
+    journal = {row["account_id"]: row for row in rows["_agoranomos_loads"]}
+    assert journal[ONE]["status"] == "loaded"
+    assert journal[TWO]["status"] == "failed"
+    assert journal[TWO]["window_from"] is None
+    assert {row["account_id"] for row in rows["insights_campaign"]} == {ONE}
+    # The next daily load takes the account furthest behind first: TWO, which no load took yet,
+    # and then ONE, whose days the journal now holds.
+    state.update(loads=1, reloads=[(ONE, date(2026, 10, 29), date(2026, 10, 28))])
     graph.requests.clear()
+    graph.before = lambda method, path, params: None
+    module.load(NOW + timedelta(days=1), extensions)
+    accounts = [url.split("/")[4] for _, url, _ in graph.requests if "/act_" in url]
+    assert accounts[0] == f"act_{TWO}"
+    assert accounts[-1] == f"act_{ONE}"
+
+
+def test_a_daily_load_takes_the_accounts_furthest_behind_first(meta):
+    module, state, made, extensions = meta
+    state["accepted"] = [(ONE, date(2026, 10, 1)), (TWO, date(2026, 9, 1))]
     module.load(NOW, extensions)
-    assert [url for _, url, _ in graph.requests if TWO in url]
+    first = next(url for _, url, _ in made["graph"].requests if url.startswith(f"{BASE}/act_"))
+    assert first == f"{BASE}/act_{TWO}"
+    # A portion keeps the order of clients.toml, which its plan gives.
+    made["graph"].requests.clear()
+    module.load(NOW, extensions, portion=module.Portion((), date(2026, 4, 1), date(2026, 6, 30)))
+    first = next(url for _, url, _ in made["graph"].requests if url.startswith(f"{BASE}/act_"))
+    assert first == f"{BASE}/act_{ONE}"
+
+
+def test_a_wait_for_the_limits_of_meta_past_the_time_of_the_load_fails_its_account(meta, clock):
+    # A wait of throttling that would not end 90 minutes after the load began fails its account
+    # rather than the task, as a report run does.
+    module, _, made, extensions = meta
+
+    def before(method, path, params):
+        if path == f"act_{TWO}/adsets":
+            clock["at"] += 89 * 60 + 30
+            return error(17, 2446079, "User request limit reached")
+        return None
+
+    made["graph"].before = before
+    with pytest.raises(module.AccountsFailed) as raised:
+        module.load(NOW, extensions)
+    assert (
+        f"Meta ad account {TWO}: a wait of 60 s for the limits of Meta would not have ended when "
+        "the time of the daily load ran out, 90 minutes after it began; the next daily load takes "
+        "its days"
+    ) in str(raised.value)
+    assert made["waits"] == []
+    assert raised.value.loaded == 1
 
 
 def test_a_report_run_of_a_portion_that_runs_past_its_time_fails_its_account(meta, clock):
@@ -1627,14 +1705,19 @@ def test_a_report_run_of_a_portion_that_runs_past_its_time_fails_its_account(met
     assert made["waits"] == [5, 10, 20]
 
 
-def test_a_portion_fits_the_timeouts_of_its_task(meta):
-    # The time of a portion leaves half an hour of the two hours of the task to dlt, and a report
-    # run may take all of the hour that Meta gives it in a portion that has just begun.
+def test_a_load_fits_the_timeouts_of_its_task_and_its_run(meta):
+    # The time of a load, daily or a portion, leaves half an hour of the two hours of the task to
+    # dlt, and a report run may take all of the hour that Meta gives it in a load that has just
+    # begun. Three tries, with the waits between them, end within the seven hours of the run.
     module, _, _, _ = meta
     text = (DAGS / "agoranomos_meta_ads_daily.py").read_text(encoding="utf-8")
     assert '"execution_timeout": timedelta(hours=2)' in text
-    assert module.PORTION_STARTS < module.PORTION_ENDS <= 2 * 60 * 60 - 30 * 60
-    assert module.REPORT_TIMEOUT <= module.PORTION_ENDS
+    assert "dagrun_timeout=timedelta(hours=7)" in text
+    assert '"retries": 2' in text
+    assert '"max_retry_delay": timedelta(minutes=20)' in text
+    assert module.LOAD_STARTS < module.LOAD_ENDS <= 2 * 60 * 60 - 30 * 60
+    assert module.REPORT_TIMEOUT <= module.LOAD_ENDS
+    assert 3 * 2 * 60 + 10 + 20 <= 7 * 60
 
 
 def test_the_plan_of_the_history_reads_the_loads_of_meta_and_asks_meta_nothing(meta, monkeypatch):
@@ -1892,6 +1975,36 @@ def test_a_token_that_never_expires_needs_no_variable_and_no_refresh(meta):
     module, _, made, extensions = meta
     module.load(NOW, extensions, variables=None)
     assert ("GET", "oauth/access_token") not in paths(made["graph"])
+    variables = Variables()
+    module.load(NOW, extensions, variables=variables)
+    assert variables.sets == []
+    assert variables.deletes == []
+
+
+@pytest.mark.parametrize("load", ["daily", "intraday"])
+def test_a_load_without_the_app_deletes_the_token_that_a_refresh_kept(meta, monkeypatch, load):
+    # B11: once the App ID and the App Secret leave .env, the token of .env never expires, and
+    # the token that a refresh kept in the Variable is of no use: the next load deletes it, so that
+    # it does not stay in Airflow.
+    module, state, made, extensions = meta
+    monkeypatch.setenv("META_ADS_APP_ID", APP)
+    monkeypatch.setenv("META_ADS_APP_SECRET", SECRET)
+    variables = Variables()
+    module.load(NOW, extensions, variables=variables)
+    assert module.VARIABLE in variables.values
+    monkeypatch.delenv("META_ADS_APP_ID")
+    monkeypatch.delenv("META_ADS_APP_SECRET")
+    made["graph"].requests.clear()
+    made["graph"].tokens.clear()
+    if load == "daily":
+        module.load(NOW + timedelta(days=1), extensions, variables=variables)
+    else:
+        state.update(loads=1, reloads=[(ONE, date(2026, 10, 29), date(2026, 10, 28))])
+        module.load_intraday(NOW + timedelta(days=1), extensions, variables=variables)
+    assert variables.deletes == [module.VARIABLE]
+    assert module.VARIABLE not in variables.values
+    assert ("GET", "oauth/access_token") not in paths(made["graph"])
+    assert set(made["graph"].tokens) == {TOKEN}
 
 
 def test_the_ids_of_a_query_are_checked_account_ids_only(meta):
