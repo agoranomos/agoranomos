@@ -1,5 +1,5 @@
 # The tools of MCP Toolbox for Databases, the MCP server of the warehouse (ADR-0007, ADR-0030), in the
-# flat format of Toolbox 1.15.0: one resource in each YAML document. Toolbox signs in as ai_reader,
+# flat format of Toolbox 1.18.0: one resource in each YAML document. Toolbox signs in as ai_reader,
 # which reads marts only, in read-only sessions with a time limit (postgres/warehouse.sql,
 # ADR-0043): that role is the limit of every tool here, execute_sql included.
 # Toolbox replaces ${AI_READER_PASSWORD} with the variable of the container ai.
