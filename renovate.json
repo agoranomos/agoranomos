@@ -62,6 +62,12 @@
       "pinDigests": false
     },
     {
+      "description": "The image of MCP Toolbox, from which ai/Dockerfile takes the binary of the server of the warehouse. The image is on GCP Artifact Registry, and Renovate reads Docker release dates only from Docker Hub (as of 45.12.1, December 2026), so the three-day wait cannot apply and, without this rule, its updates stay pending for good (expect a 'did not have a releaseTimestamp' warning on the Dependency Dashboard). Toolbox has released about once a week, on a Thursday or a Friday (as of November 2026), so its updates come on Monday (UTC), as the other weekly work does, which gives most releases some days before Renovate proposes them, though no fixed wait. The image stays pinned by tag and digest, and the maintainer merges its pull request after the stack tests.",
+      "matchDepNames": ["us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "schedule": ["* * * * 1"]
+    },
+    {
       "description": "The weekly refresh of the lock files: uv.lock, and the outputs of pip-compile, airflow/dbt-requirements.txt and ai/requirements.txt. Renovate leaves them to uv and cannot check the age of the releases in them, so the three-day wait does not apply (ADR-0012). Without this, Renovate (as of 44.132.5, October 2026) marks their pull request with a renovate/stability-days status that never clears (renovatebot/renovate#45236). Their default schedule, before 4 am on Monday, falls before the run of .github/workflows/renovate.yml starts, so they take the whole of Monday (UTC), as the other weekly work does.",
       "matchUpdateTypes": ["lockFileMaintenance"],
       "minimumReleaseAge": null,
