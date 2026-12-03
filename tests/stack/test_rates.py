@@ -58,7 +58,7 @@ pytestmark = [
     pytest.mark.transform,
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 # dbt in the container of the tasks, which has the password of transformer, with its target and
 # logs folders outside the project, which is mounted read-only (CONTRIBUTING.md).
 DBT = "/opt/airflow/dbt_venv/bin/dbt"

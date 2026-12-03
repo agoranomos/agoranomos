@@ -1,4 +1,4 @@
-"""The transform, agoranomos_demo_transform: the five assets of the history start it, it loads the
+"""The transform, agoranomos_transform: the five assets of the history start it, it loads the
 settings of the model, pins the loads that have ended, and dbt builds the model from them; a load
 that ends between two tasks of dbt waits for the next run, and a failed critical test, or a mistake
 in a settings file, keeps the marts as they were. A run that succeeds accepts its loads and
@@ -50,7 +50,7 @@ pytestmark = [
 ]
 
 HISTORY = "agoranomos_demo_history"
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 SETTINGS = "load_settings"
 # The task that pins the loads that have ended, after the settings and before every other task of
 # dbt (ADR-0046).
@@ -173,7 +173,7 @@ import pathlib
 
 events = []
 for day in pathlib.Path("/opt/airflow/logs/dag_processor").iterdir():
-    path = day / "agoranomos" / "agoranomos_demo_transform.py.log"
+    path = day / "agoranomos" / "agoranomos_transform.py.log"
     if day.is_symlink() or not path.is_file():
         continue
     for line in path.read_text(encoding="utf-8").splitlines():

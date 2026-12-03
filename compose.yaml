@@ -293,7 +293,7 @@ services:
     logging: *logging
 
   # Migrates the metadata database, creates the admin user, keeps the user of the MCP server of Airflow,
-  # sets the pools and deletes the rows older than 90 days, on every start. The entrypoint of the image migrates the database (_AIRFLOW_DB_MIGRATE) and then runs the
+  # sets the pools, pauses the transform of the releases before v0.7.0 and deletes the rows older than 90 days, on every start. The entrypoint of the image migrates the database (_AIRFLOW_DB_MIGRATE) and then runs the
   # command. The command creates the admin with the Airflow CLI, called inside this Python process: the
   # entrypoint's own way, _AIRFLOW_WWW_USER_CREATE, runs airflow users create --password <the password>,
   # which puts the password on the command line of a process. Here the arguments exist only in sys.argv,
@@ -421,6 +421,24 @@ services:
                 if not security.del_register_user(ai_user):
                     raise SystemExit("could not delete the Airflow user ai")
                 print('Deleted the Airflow user "ai": the MCP server of Airflow is off')
+        # The transform was the DAG agoranomos_demo_transform until v0.7.0, which names it
+        # agoranomos_transform. Airflow keeps the earlier DAG with its runs, for their history, and
+        # marks it stale once the DAG processor finds its file gone; it schedules no stale DAG. It is
+        # paused here, before the scheduler starts, so that no run of it starts on the events that
+        # wait for it in the moments before the DAG processor marks it stale; the next load starts
+        # agoranomos_transform, whose pin takes every load that no run accepted. A start that finds
+        # it paused, or no such DAG, changes nothing and says nothing. v0.8.0, which updates from
+        # v0.7 only (ADR-0059), can leave this out.
+        import contextlib
+        import io
+
+        earlier = "agoranomos_demo_transform"
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            sys.argv = ["airflow", "dags", "pause", earlier, "--output", "json"]
+            main()
+        if earlier in said.getvalue():
+            print(f"Paused the DAG {earlier}, which agoranomos_transform replaces from v0.7.0")
         # The retention of this database (ADR-0044): the rows older than 90 days go on every start,
         # here, as a task has no access to the database of Airflow. No archive tables, which would
         # stay and grow the database. dag stays out of the tables, and no table of these brings it

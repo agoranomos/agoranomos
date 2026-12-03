@@ -53,7 +53,7 @@ from stack_helpers import (
 pytestmark = pytest.mark.usefixtures("daily_load_paused")
 
 WATCHER = "agoranomos_watcher"
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 FIXTURE = REPO_ROOT / "tests" / "stack" / "fixtures" / "ci_alert_check.py"
 SETTING = "AGORANOMOS_ALERT_URLS"
 SCHEDULER = "airflow-scheduler"

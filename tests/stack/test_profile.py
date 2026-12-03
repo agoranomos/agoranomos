@@ -65,7 +65,7 @@ CLIENTS = 20
 OPENS = 3
 # The longest that a query of Metabase may run: MB_DB_QUERY_TIMEOUT_MINUTES of 5 (ADR-0037).
 QUERY_TIMEOUT = 300
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 # The short cycle of the current day takes the accounts that a whole load has taken, and the stack
 # of a profile has no demo: the test of the short cycle loads yesterday of the two accounts of
 # demo_search first, as a daily load of the demo writes it, with the lists of the accounts, and

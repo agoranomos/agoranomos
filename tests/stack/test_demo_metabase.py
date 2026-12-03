@@ -54,7 +54,7 @@ V01_QUESTIONS = {
 }
 V01_DASHBOARD = "Ad spend (demo)"
 LOAD = "agoranomos_demo_history"
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 DAILY = "agoranomos_demo_daily"
 INTRADAY = "agoranomos_demo_intraday"
 DAGS = (LOAD, TRANSFORM, DAILY, INTRADAY)

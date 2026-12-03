@@ -78,7 +78,7 @@ SMALL_WORDS = {
 }
 ABBREVIATIONS = {"ID", "CTR", "CPC", "CPM", "CPA", "ROAS", "ISO"}
 LOAD = "agoranomos_demo_history"
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 # The comments of the tables and views of the warehouse outside the catalogs of PostgreSQL, and of
 # their columns, as one JSON document: [schema, relation, column or null, comment or null]. A
 # comment may hold any character. comment_problems keeps the relations that dbt builds in LAYERS.

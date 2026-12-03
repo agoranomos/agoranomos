@@ -90,7 +90,7 @@ cd agoranomos
 | Сервис | Адрес | Что открыть |
 |---|---|---|
 | Metabase | <http://127.0.0.1:3000> | Коллекции **agoranomos / Advertising** и **agoranomos / Web analytics** с дашбордами **Advertising** и **Web analytics**, а также коллекцию **agoranomos / Demo** и ее дашборд **Advertising overview (demo)** |
-| Airflow | <http://127.0.0.1:8080> | DAG `agoranomos_demo_history`, `agoranomos_demo_daily`, `agoranomos_demo_intraday` и `agoranomos_demo_transform` |
+| Airflow | <http://127.0.0.1:8080> | DAG `agoranomos_demo_history`, `agoranomos_demo_daily`, `agoranomos_demo_intraday` и `agoranomos_transform` |
 
 `./agoranomos credentials` показывает адреса, имена пользователей и настройки `.env`, в которых лежат пароли, а сам пароль не печатает; `./agoranomos down` останавливает стек, данные при этом остаются. Туториал [Run agoranomos locally with demo data](docs/tutorials/run-locally-with-demo-data.md) (на английском) шаг за шагом проводит по демо, а [Run agoranomos locally](docs/how-to/run-locally.md) (на английском) рассказывает про Windows, обновления, память и решение проблем.
 

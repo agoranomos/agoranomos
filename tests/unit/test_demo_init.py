@@ -728,6 +728,37 @@ def test_an_update_that_brings_the_daily_load_unpauses_it_without_the_pipeline(
     assert "the demo pipeline ran before" in lines[-1]
 
 
+def test_an_update_from_v0_6_counts_a_run_of_the_earlier_transform(airflow, metabase, capsys):
+    # The transform was agoranomos_demo_transform until v0.7.0: Airflow keeps that DAG, stale and
+    # paused, with its runs, and the new DAG has none yet. A successful run of the earlier DAG after
+    # the history counts, so the update does not run the history again, and neither DAG is touched.
+    airflow.paused[di.EARLIER_TRANSFORM_DAG] = True
+    airflow.durations[di.EARLIER_TRANSFORM_DAG] = 30.0
+    airflow.add_run(di.LOAD_DAG, "success", at=-3_600)
+    airflow.add_run(di.EARLIER_TRANSFORM_DAG, "success", run_type="asset_triggered", at=-3_500)
+    airflow.add_run(di.DAILY_DAG, "success", "scheduled", at=-3_400)
+    airflow.add_run(di.INTRADAY_DAG, "success", "scheduled", at=-3_300)
+    assert di.main(env_for(airflow, metabase)) == 0
+    assert ("POST", f"/api/v2/dags/{di.LOAD_DAG}/dagRuns") not in airflow.calls
+    assert [call for call in airflow.calls if call[0] == "PATCH"] == []
+    assert airflow.runs_of(di.TRANSFORM_DAG) == []
+    assert "the demo pipeline ran before" in capsys.readouterr().out.splitlines()[-1]
+
+
+def test_a_run_of_the_earlier_transform_before_the_history_does_not_count(airflow, metabase):
+    # Only a run after the newest history counts, of either DAG: the history runs again, and the
+    # transform that it starts is the new DAG.
+    airflow.paused[di.EARLIER_TRANSFORM_DAG] = True
+    airflow.durations[di.EARLIER_TRANSFORM_DAG] = 30.0
+    airflow.add_run(di.EARLIER_TRANSFORM_DAG, "success", run_type="asset_triggered", at=-3_700)
+    airflow.add_run(di.LOAD_DAG, "success", at=-3_600)
+    assert di.main(env_for(airflow, metabase)) == 0
+    assert airflow.calls.count(("POST", f"/api/v2/dags/{di.LOAD_DAG}/dagRuns")) == 1
+    [transform] = airflow.runs_of(di.TRANSFORM_DAG)
+    assert transform["state"] == "success"
+    assert [run["state"] for run in airflow.runs_of(di.EARLIER_TRANSFORM_DAG)] == ["success"]
+
+
 def test_a_daily_load_that_has_run_keeps_its_pause_state(airflow, metabase):
     airflow.add_run(di.LOAD_DAG, "success", at=-3_600)
     airflow.add_run(di.TRANSFORM_DAG, "success", run_type="asset_triggered", at=-3_500)

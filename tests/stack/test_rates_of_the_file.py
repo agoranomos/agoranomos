@@ -46,7 +46,7 @@ pytestmark = [
     pytest.mark.transform,
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 ASSETS = 5
 # The account of demo_social whose currency the test changes, and the currency, which neither the
 # real sources of the rates nor those of the demo have.

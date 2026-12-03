@@ -45,7 +45,7 @@ pytestmark = [
 HISTORY = "agoranomos_demo_history"
 # The newest whole load of each account and day of demo_search (raw_loads.py).
 NEWEST_DAYS = DAYS.format(dataset="raw_demo_search")
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 DAILY = "agoranomos_demo_daily"
 # What each main table holds, as SQL over its columns and as the same from a record of the
 # generator: the account, the day, and the count and the sums that the comparison takes.

@@ -49,7 +49,8 @@ CLEANED = {
 # Stands in for airflow.__main__: main() writes each command line to FAKE_RECORD, one JSON list a
 # line, and makes a db clean fail as FAKE_FAIL says: integrity raises an error of its own class
 # named IntegrityError, as SQLAlchemy does, and exit raises SystemExit, as db clean does when it
-# has no table to clean.
+# has no table to clean. A dags pause prints what Airflow 3.4.0 prints with --output json: the DAG
+# with its earlier pause state when FAKE_UNPAUSED names it, and an empty list otherwise.
 FAKE_MAIN = """
 import json
 import os
@@ -63,6 +64,9 @@ class IntegrityError(Exception):
 def main():
     with open(os.environ["FAKE_RECORD"], "a", encoding="utf-8") as handle:
         handle.write(json.dumps(sys.argv[1:]) + "\\n")
+    if sys.argv[1:3] == ["dags", "pause"]:
+        found = sys.argv[3] == os.environ.get("FAKE_UNPAUSED")
+        print(json.dumps([{"dag_id": sys.argv[3], "is_paused": False}] if found else []))
     if sys.argv[1:3] == ["db", "clean"]:
         fail = os.environ.get("FAKE_FAIL", "")
         if fail == "integrity":
@@ -118,9 +122,11 @@ def init_command() -> str:
     return "\n".join(code).strip() + "\n"
 
 
-def run_init(tmp_path: Path, fail: str = "") -> tuple[subprocess.CompletedProcess[str], list]:
+def run_init(
+    tmp_path: Path, fail: str = "", unpaused: str = ""
+) -> tuple[subprocess.CompletedProcess[str], list]:
     """Run the command of airflow-init against the stand-ins: the process and the command lines that
-    it gave Airflow, in order."""
+    it gave Airflow, in order. unpaused names a DAG that Airflow has unpaused."""
     files = {
         "airflow/__init__.py": "",
         "airflow/__main__.py": FAKE_MAIN,
@@ -147,6 +153,7 @@ def run_init(tmp_path: Path, fail: str = "") -> tuple[subprocess.CompletedProces
             "AIRFLOW_AI_PASSWORD": "made-up-password",
             "FAKE_RECORD": str(record),
             "FAKE_FAIL": fail,
+            "FAKE_UNPAUSED": unpaused,
         },
         capture_output=True,
         text=True,
@@ -164,6 +171,9 @@ def test_airflow_init_cleans_its_database_last_in_one_call(tmp_path):
     result, calls = run_init(tmp_path)
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""
+    # A stack that has no unpaused DAG of the transform of the releases before v0.7.0 hears nothing
+    # of it.
+    assert "agoranomos_demo_transform" not in result.stdout
     # After the setup of the database, the admin, the pools and the user ai: the pools of dbt, of
     # the loads of the demo, and of those of Google Ads, Meta and TikTok (ADR-0051).
     assert [call[:2] for call in calls] == [
@@ -174,6 +184,7 @@ def test_airflow_init_cleans_its_database_last_in_one_call(tmp_path):
         ["pools", "set"],
         ["pools", "set"],
         ["pools", "set"],
+        ["dags", "pause"],
         ["db", "clean"],
     ]
     call = calls[-1]
@@ -189,6 +200,19 @@ def test_airflow_init_cleans_its_database_last_in_one_call(tmp_path):
     assert "--dag-ids" not in call
     limit = datetime.fromisoformat(option(call, "--clean-before-timestamp"))
     assert abs(limit - (datetime.now(UTC) - timedelta(days=90))) < timedelta(minutes=1)
+
+
+def test_airflow_init_pauses_the_transform_of_the_releases_before_v0_7(tmp_path):
+    # The DAG agoranomos_demo_transform, which agoranomos_transform replaces from v0.7.0, is paused
+    # before the scheduler starts, by its ID alone, and the job says so once.
+    result, calls = run_init(tmp_path, unpaused="agoranomos_demo_transform")
+    assert result.returncode == 0, result.stderr
+    [call] = [call for call in calls if call[:2] == ["dags", "pause"]]
+    assert call == ["dags", "pause", "agoranomos_demo_transform", "--output", "json"]
+    said = [line for line in result.stdout.splitlines() if "agoranomos_demo_transform" in line]
+    assert said == [
+        "Paused the DAG agoranomos_demo_transform, which agoranomos_transform replaces from v0.7.0"
+    ]
 
 
 @pytest.mark.parametrize(
