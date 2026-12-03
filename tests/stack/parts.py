@@ -105,6 +105,9 @@ GROUPS: tuple[tuple[str, ...], ...] = (
     # cycle of the demo, Airflow and the dashboard Web analytics.
     (
         "test_quarantine.py",  # 14, and 14 to 15
+        # Four loads of demo_video and three runs of the transform: 18 minutes in local mode with
+        # the LocalExecutor on a Mac, not measured in CI yet (3 December 2026).
+        "test_held_history.py",
         # 8, and 6 to 9, before its second run of the transform of 26 November 2026, which adds a
         # few minutes, not measured yet.
         "test_meta_ads.py",

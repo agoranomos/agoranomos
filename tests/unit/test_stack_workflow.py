@@ -53,12 +53,16 @@ def jobs() -> list[str]:
 
 def test_stack_passed_needs_every_other_job() -> None:
     found = jobs()
-    assert {"changes", "local", "no-demo", "server", "passed"} <= set(found)
+    assert {"changes", "local", "no-demo", "server", "passed", "report"} <= set(found)
     block = WORKFLOW.split("\n  passed:\n", 1)[1]
     match = re.search(r"^    needs: \[(.*)\]$", block, re.MULTILINE)
     assert match, "the job passed has no list of needs"
     needs = {job.strip() for job in match.group(1).split(",")}
-    assert needs == set(found) - {"passed"}
+    # The job report comes after passed, on a failure of a scheduled run, so it is not one of its
+    # needs: it needs passed alone, which fails when any job before it fails.
+    assert needs == set(found) - {"passed", "report"}
+    report = WORKFLOW.split("\n  report:\n", 1)[1]
+    assert re.search(r"^    needs: \[passed\]$", report, re.MULTILINE)
 
 
 def release_gate() -> str:
