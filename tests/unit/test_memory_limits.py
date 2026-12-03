@@ -313,8 +313,11 @@ def test_the_one_shot_jobs_that_can_run_at_the_same_time():
     resets = [line for line in overlay if "!reset" in line and not line.lstrip().startswith("#")]
     assert all(re.match(r"^ +[A-Z][A-Z0-9_]*: !reset ", line) for line in resets), resets
     jobs = {s: limit for s, limit in variant("local").items() if s in one_shot_jobs()}
-    group = frozenset({"airflow-init", "marts-init", "metadata-export"})
-    assert largest_group(jobs) == (group, 1024)
+    # marts-init waits for metadata-export, so the largest group is two jobs of 384 MiB:
+    # airflow-init with marts-init, the first that the search finds, or airflow-init with
+    # metadata-export, which ties with it.
+    group = frozenset({"airflow-init", "marts-init"})
+    assert largest_group(jobs) == (group, 768)
     # Compose starts the jobs in this order: each waits for those before it to complete.
     waiting = waits()
     assert started_after("db-init", waiting) >= {
@@ -325,7 +328,9 @@ def test_the_one_shot_jobs_that_can_run_at_the_same_time():
     }
     assert started_after("marts-init", waiting) >= {"metabase-init", "demo-init"}
     assert started_after("airflow-init", waiting) >= {"airflow-scheduler", "demo-init"}
-    assert started_after("metadata-export", waiting) >= {"metabase-init", "demo-init"}
+    assert started_after("metadata-export", waiting) >= {"marts-init", "metabase-init", "demo-init"}
+    # The path of Metabase waits for no job of Airflow, so a failed airflow-init leaves it up.
+    assert "metabase-init" not in started_after("airflow-init", waiting)
     assert started_after("metabase-init", waiting) >= {"demo-init", "proxy"}
 
 

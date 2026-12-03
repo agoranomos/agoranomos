@@ -248,10 +248,10 @@ Every service has a memory limit, also for swap, so that the stack stays within 
 |---|---|---|
 | `WAREHOUSE_DB_MEMORY` | `384m` | `warehouse-db`, the warehouse; the settings of PostgreSQL follow it ([below](#the-settings-of-postgresql-of-the-warehouse)) |
 | `PLATFORM_DB_MEMORY` | `512m` | `platform-db`, the databases of Airflow and Metabase |
-| `AIRFLOW_APISERVER_MEMORY` | `512m` | `airflow-apiserver` |
+| `AIRFLOW_APISERVER_MEMORY` | `640m` | `airflow-apiserver` |
 | `AIRFLOW_DAG_PROCESSOR_MEMORY` | `640m` | `airflow-dag-processor`, which renders the transform DAG from the manifest of dbt each time that it parses it (below) |
 | `AIRFLOW_TRIGGERER_MEMORY` | `512m` | `airflow-triggerer` |
-| `AIRFLOW_TASKS_MEMORY` | `1280m` | Only with LocalExecutor: `airflow-scheduler`, which then runs the Airflow tasks |
+| `AIRFLOW_TASKS_MEMORY` | `1408m` | Only with LocalExecutor: `airflow-scheduler`, which then runs the Airflow tasks |
 | `AIRFLOW_WORKER_MEMORY` | `1536m` | Only with CeleryExecutor: `airflow-worker`, which runs the Airflow tasks; before 13 November 2026 it took the limit of `AIRFLOW_TASKS_MEMORY` ([Update to a new release](../how-to/run-locally.md#update-to-a-new-release)) |
 | `METABASE_MEMORY` | `2176m` | `metabase`; half of it is the heap of Java |
 | `PROXY_MEMORY` | `256m` | Server mode only: `proxy`, the Caddy in front of Metabase |
