@@ -302,7 +302,11 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
         "description": (
             "The accounts that the last run of the transform kept out of the core, by the reason "
             "of the check that each failed, since when, and what the check found: the core keeps "
-            "their data as it was until a load of the account passes the checks."
+            "their data as it was until a load of the account passes the checks. A load of the "
+            "history that the checks hold is loaded once more, and when that load is held too, "
+            "the account waits for a person: read the reason and the detail, and for "
+            "totals_differ, platform_totals_tolerance of dbt/dbt_project.yml is the share by "
+            "which the campaigns may differ from the totals of the account."
         ),
         "display": "table",
         "columns": ("platform", "account_id", "reason", "since", "detail"),

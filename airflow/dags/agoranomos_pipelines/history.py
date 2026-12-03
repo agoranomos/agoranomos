@@ -38,6 +38,21 @@ it failed: an account that its platform refuses whole waits for that, and one wh
 fails is taken again at most once for each load of its usual window. A load of its history that
 ends with it loaded, by a portion or by a person with the parameters of a run, puts it back among
 the others.
+
+A load of the history that ends with an account loaded, and whose data fails a check of the
+quarantine of a run of the transform, such as G0a with totals_differ, stays pinned and holds the
+account in quarantine with every later load of it (ADR-0035, ADR-0046), and its days count as
+loaded here. A daily window reads its days again, and its newer load replaces the held one, as
+staging reads the newest pinned load of each account and day; nothing reads the days of a portion
+again. So the plan takes such a load once more, first (held_loads, held_again): a load of the kind
+history, loaded, pinned and never accepted, that the journal core.account_quarantine names for a
+check of its data, which no newer whole load of the account covers. The newer load of the same
+days replaces it, and when it passes, the next run takes the account out of quarantine and accepts
+its loads, the held one and the later ones among them. Once only: a held load that covers an older
+held load of its account is the one that the plan took once more, or a person took by hand, and
+the plan does not take it again; the account stays in quarantine for a person, and the log says
+what to look at. The plan reads the journal as transformer, as the watcher does (watcher.py): it
+gives no role a new right, and loader, which reads core.loads, reads nothing of the quarantine.
 """
 
 from __future__ import annotations
@@ -45,9 +60,12 @@ from __future__ import annotations
 import calendar
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
 
 from dlt.destinations.exceptions import DatabaseUndefinedRelation
 
@@ -61,6 +79,39 @@ HISTORY_MONTHS = 36
 # every platform that plans a history: ten on Google Ads, more on Meta and on TikTok.
 SOURCE = re.compile(r"[a-z][a-z0-9_]*")
 ACCOUNT_ID = re.compile(r"[0-9]{1,20}")
+# The reasons of quarantine that are no check of the data of a load (dbt/macros/quarantine.sql):
+# a load that failed for an account, which has no days to read again and which the failures below
+# take, and the stop of a source with more than half of its accounts in quarantine, which the
+# journal gives the newest load that the run read of each account of the source, whatever it holds.
+NOT_THE_DATA = ("load_failed", "source_stopped")
+# What a person does about an account whose load of the history the checks held twice.
+FOR_A_PERSON = (
+    "the card Accounts in quarantine of the Ops collection gives the reason and what the check "
+    "found; for totals_differ, the share of the platform in platform_totals_tolerance of "
+    "dbt/dbt_project.yml decides how far the campaigns may differ from the totals of the account, "
+    "and a run of the load with window_from, window_to and accounts takes the days again"
+)
+# The loads of the history of the accounts of a source that the checks of quarantine hold, as
+# transformer, which reads core.loads and the journal core.account_quarantine: pinned and loaded,
+# with the reasons for a check of their data.
+HELD_SQL = (
+    "SELECT l.account_id, l.load_id, l.window_from, l.window_to, "  # noqa: S608 (constants)
+    "array_agg(DISTINCT q.reason ORDER BY q.reason) "
+    "FROM core.loads AS l JOIN core.account_quarantine AS q "
+    "ON q.source = l.source AND q.load_id = l.load_id AND q.account_id = l.account_id "
+    "WHERE l.source = %(source)s AND l.account_id = ANY(%(accounts)s) "
+    f"AND l.kind = '{HISTORY}' AND l.outcome = '{LOADED}' AND l.status = 'pinned' "
+    f"AND q.reason NOT IN ({', '.join(f"'{reason}'" for reason in NOT_THE_DATA)}) "
+    "GROUP BY l.account_id, l.load_id, l.window_from, l.window_to"
+)
+# The whole loads of those accounts, pinned or accepted, of the kinds window and history: the
+# newer ones that may cover a held load.
+WHOLE_SQL = (
+    "SELECT account_id, load_id, window_from, window_to FROM core.loads "  # noqa: S608 (constants)
+    "WHERE source = %(source)s AND account_id = ANY(%(accounts)s) "
+    f"AND outcome = '{LOADED}' AND kind <> '{INTRADAY}'"
+)
+SESSION_OPTIONS = "-c lock_timeout=10s -c statement_timeout=60s"
 
 
 @dataclass(frozen=True)
@@ -89,6 +140,19 @@ class Failure:
 
     at: datetime
     again: bool
+
+
+@dataclass(frozen=True)
+class Held:
+    """A load of the history of an account that the checks of quarantine hold (ADR-0035): pinned,
+    loaded and never accepted, with the days of its window, from first to last, and the codes of
+    the reasons that core.account_quarantine gives it."""
+
+    account_id: str
+    load_id: str
+    first: date
+    last: date
+    reasons: tuple[str, ...]
 
 
 def portion_from(
@@ -216,6 +280,111 @@ def next_portion(
     )
 
 
+def number(load_id: str) -> Decimal:
+    """A load id, a time in seconds as text with a fraction of varying length, as a number."""
+    return Decimal(load_id)
+
+
+def held_again(
+    held: Iterable[Held],
+    loads: dict[str, list[tuple[str, date, date]]],
+    limit: date,
+    failed: dict[str, Failure] | None = None,
+) -> tuple[list[Held], list[Held]]:
+    """Of the loads of the history that the checks of quarantine hold, held, with the whole loads
+    of their accounts, loads, as (load id, first day, last day): those to take once more, and
+    those that stay for a person. A held load that a newer whole load of its account covers is
+    neither: that load replaces its days, and the checks read it instead. A held load that covers
+    an older held load of its account is the one taken once more, by the plan or by a person, and
+    stays for a person, as does one that starts before limit, the first day of the history, which
+    a load may no longer reach. An account that the newest load of its history failed for, failed,
+    waits for a load of its usual window, as the portions do (next_portion)."""
+    failed = failed or {}
+    held = sorted(held, key=lambda load: (load.account_id, number(load.load_id)))
+    again: list[Held] = []
+    waits: list[Held] = []
+    for load in held:
+        newer = (
+            (first, last)
+            for load_id, first, last in loads.get(load.account_id, ())
+            if number(load_id) > number(load.load_id)
+        )
+        if any(first <= load.first and last >= load.last for first, last in newer):
+            continue
+        taken_again = any(
+            other.account_id == load.account_id
+            and number(other.load_id) < number(load.load_id)
+            and load.first <= other.first
+            and other.last <= load.last
+            for other in held
+        )
+        if taken_again or load.first < limit:
+            waits.append(load)
+        elif load.account_id not in failed or failed[load.account_id].again:
+            again.append(load)
+    return again, waits
+
+
+def held_portion(again: Iterable[Held]) -> Portion | None:
+    """The portion that takes held loads of the history once more: the days of the newest of them,
+    for every account whose held load has the same days, so that each account takes the window of
+    its held load whole; none when there is none."""
+    loads = list(again)
+    if not loads:
+        return None
+    newest = max(loads, key=lambda load: (load.last, load.first))
+    accounts = {
+        load.account_id for load in loads if (load.first, load.last) == (newest.first, newest.last)
+    }
+    return Portion(tuple(sorted(accounts)), newest.first, newest.last)
+
+
+def transformer_connection():
+    """A connection to the warehouse as transformer, as the watcher has one (watcher.py), with
+    psycopg2 of the Airflow image and the password of the environment of the task."""
+    import psycopg2
+
+    from agoranomos_pipelines.maintenance import transformer_credentials
+
+    return psycopg2.connect(
+        **transformer_credentials(),
+        connect_timeout=10,
+        application_name="agoranomos_history",
+        options=SESSION_OPTIONS,
+    )
+
+
+def held_loads(
+    source: str,
+    account_ids: Iterable[str],
+    connect: Callable[[], Any] | None = None,
+) -> tuple[list[Held], dict[str, list[tuple[str, date, date]]]]:
+    """The loads of the history of the accounts of a source that the checks of quarantine hold:
+    of the kind history, loaded and pinned, which core.account_quarantine names for a check of
+    their data, any reason but load_failed and source_stopped; and the whole loads of their
+    accounts, of the kinds window and history, by account, as (load id, first day, last day). It
+    reads as transformer, which reads both tables, in a read-only transaction; connect gives the
+    connection."""
+    wanted = checked(source, account_ids)
+    connection = (connect or transformer_connection)()
+    # psycopg2 commits the transaction of the connection when the block ends, and closing
+    # closes it.
+    with closing(connection), connection, connection.cursor() as cursor:
+        cursor.execute("SET TRANSACTION READ ONLY")
+        cursor.execute(HELD_SQL, {"source": source, "accounts": wanted})
+        held = [
+            Held(account_id, load_id, first, last, tuple(reasons))
+            for account_id, load_id, first, last, reasons in cursor.fetchall()
+        ]
+        loads: dict[str, list[tuple[str, date, date]]] = {}
+        if held:
+            accounts = sorted({load.account_id for load in held})
+            cursor.execute(WHOLE_SQL, {"source": source, "accounts": accounts})
+            for account_id, load_id, first, last in cursor.fetchall():
+                loads.setdefault(account_id, []).append((load_id, first, last))
+    return held, loads
+
+
 def source_checked(source: str) -> str:
     """The code of a source, which goes into SQL as it is, so nothing but lower case may."""
     if not SOURCE.fullmatch(source):
@@ -331,14 +500,21 @@ def waiting(pipeline, source: str) -> int:
 
 
 def planned(
-    pipeline, source: str, platform: str, account_ids: Iterable[str], limit: date
+    pipeline,
+    source: str,
+    platform: str,
+    account_ids: Iterable[str],
+    limit: date,
+    connect: Callable[[], Any] | None = None,
 ) -> Portion | None:
     """The next portion of the history of the accounts of a source, back to limit, from the
     dataset of pipeline, or none: when every account holds its history, when no account has had
     its usual window yet, while a whole load of the source waits for the run of the transform
     that pins it, so that each portion goes from raw to the core before the next one starts
     (ADR-0038), or when only accounts that the newest load of their history failed for lack days,
-    and none of them has had its usual window since. platform names the source in the log."""
+    and none of them has had its usual window since. A load of the history that the checks of
+    quarantine hold comes first, once more (held_again). platform names the source in the log,
+    and connect gives the connection as transformer (held_loads)."""
     wanted = checked(source, account_ids)
     pending = waiting(pipeline, source)
     if pending:
@@ -361,6 +537,50 @@ def planned(
             ", ".join(aside),
             platform,
         )
+    held, loads = held_loads(source, wanted, connect)
+    again, waits = held_again(held, loads, limit, failed)
+    for load in waits:
+        why = (
+            f"which starts before {limit.isoformat()}, the first day that the history reaches"
+            if load.first < limit
+            else "which took those days once more"
+        )
+        log.warning(
+            "The checks of quarantine hold the load %s of the history of the account %s of %s, "
+            "from %s to %s (%s), %s: the history does not take them again, and the account stays "
+            "in quarantine until a person acts: %s",
+            load.load_id,
+            load.account_id,
+            platform,
+            load.first.isoformat(),
+            load.last.isoformat(),
+            ", ".join(load.reasons),
+            why,
+            FOR_A_PERSON,
+        )
+    portion = held_portion(again)
+    if portion is not None:
+        reasons = sorted(
+            {
+                reason
+                for load in again
+                if load.account_id in portion.accounts
+                and (load.first, load.last) == (portion.first, portion.last)
+                for reason in load.reasons
+            }
+        )
+        log.warning(
+            "The checks of quarantine hold the load of the history of %d accounts (%s) of %s from "
+            "%s to %s (%s): the history takes those days once more, so that a newer load replaces "
+            "it, and does so only once",
+            len(portion.accounts),
+            ", ".join(portion.accounts),
+            platform,
+            portion.first.isoformat(),
+            portion.last.isoformat(),
+            ", ".join(reasons),
+        )
+        return portion
     portion = next_portion(known, limit, failed)
     if portion is None and aside:
         log.info("No account of %s that the history may take now lacks a day", platform)

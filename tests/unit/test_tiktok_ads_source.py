@@ -385,6 +385,11 @@ def tiktok(monkeypatch, tmp_path):
     for name in names:
         sys.modules.pop(name, None)
     module = importlib.import_module("agoranomos_pipelines.tiktok_ads")
+    # The plan reads the loads of the history that the checks of quarantine hold as
+    # transformer (test_history.py): none here.
+    monkeypatch.setattr(
+        sys.modules["agoranomos_pipelines.history"], "held_loads", lambda *_: ([], {})
+    )
 
     def monotonic():
         clock["now"] += clock["step"]
