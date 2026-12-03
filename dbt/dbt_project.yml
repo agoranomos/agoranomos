@@ -121,20 +121,25 @@ vars:
   # share. Half leaves room for the restatements of a small account on a short window. Not checked
   # yet on a live account: the stand of #217 sets it.
   quarantine_spend_fall: 0.5
-  # The share by which the impressions, the clicks or the spend of the rows of the campaigns of an
-  # account on a day may differ from the totals that its platform gives for the account in the
-  # same load before G0a puts the account in quarantine (macros/quarantine.sql, ADR-0035), for each
-  # platform whose loads bring such totals; a platform that it does not name has zero. Zero for
-  # Google, whose two sides are whole counts and whole micros of cost, so that a difference is no
-  # rounding; a platform that rounds each row, such as Yandex, is to get a share of its own. One
-  # hundredth for Meta, whose spend is an estimate as a numeric string on each row, so that the
-  # rounding of the campaigns may not sum to that of the account (ADR-0050), and for TikTok, whose
-  # spend comes as a string with the decimals of its currency on each row, so that the rounding of
-  # each campaign may not sum to that of the advertiser (ADR-0053): a small day can differ by more
-  # than that, and a loss below it passes. Not checked yet on a live account: the stands of #217
-  # and #220 set them.
+  # The share by which the impressions or the spend of the rows of the campaigns of an account on
+  # a day may differ from the totals that its platform gives for the account in the same load
+  # before G0a puts the account in quarantine (macros/quarantine.sql, ADR-0035), for each platform
+  # whose loads bring such totals; a platform that it does not name has zero. G0a compares no
+  # clicks: on the long-running stand the link clicks of a Meta account and the sum of its
+  # campaigns differed by up to 12.5% on a small day while its impressions and spend matched.
+  # One ten-thousandth for Google, whose two sides are whole counts and whole micros of cost, but
+  # whose totals and campaigns come in two requests one after the other, between which the last
+  # day of a window can still change: on the stand, its spend once differed by 0.005 USD of 476,
+  # and its clicks once by one of 16,561, each gone with the next load. The share is about nine
+  # times that difference of spend, and a lost campaign below it is immaterial. One hundredth for Meta, whose spend is an estimate as a numeric string on each
+  # row, so that the rounding of the campaigns may not sum to that of the account (ADR-0050): on
+  # the stand its impressions and spend differed by at most 5 in a million. One hundredth for
+  # TikTok too, whose spend comes as a string with the decimals of its currency on each row, so
+  # that the rounding of each campaign may not sum to that of the advertiser (ADR-0053), not
+  # checked yet on a live advertiser. A platform that rounds each row, such as Yandex, is to get a
+  # share of its own.
   platform_totals_tolerance:
-    google_ads: 0
+    google_ads: 0.0001
     meta_ads: 0.01
     tiktok_ads: 0.01
   # The share of the rows of a fact of the core in the windows of a run whose entity, a campaign, an

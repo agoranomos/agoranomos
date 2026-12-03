@@ -18,7 +18,7 @@ levels, each in a request of its own, as segments.conversion_action cannot be se
 metrics.cost_micros (ADR-0034). The statistics carry the conversions of the platform,
 metrics.conversions, and all its conversions, metrics.all_conversions, with their values. The
 totals are the impressions, clicks and cost of the account as Google sums them, against which the
-transform checks the sum of the rows of its campaigns before the core takes its window (G0a of
+transform checks the impressions and cost of its campaigns before the core takes its window (G0a of
 ADR-0035); they come in the request right before the statistics of the campaigns, so that the two
 see the account as near the same moment as they can. A Performance Max campaign has no ad groups. A
 conversion action carries include_in_conversions_metric, whether Google counts it in

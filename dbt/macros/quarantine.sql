@@ -669,15 +669,18 @@ where c.failed
 
 {#- G0a, against the platform (ADR-0035): for each load that this run reads for an account of a
     source whose loads bring the totals of each account by day, as the connectors of Google Ads,
-    Meta and TikTok do, the impressions, the clicks and the spend of the rows of its campaigns, summed by
-    day, against the totals that the platform gives for the account in the same load, on each day
-    of the windows that the load gives the account; a day that the load holds no row of on one
-    side counts as zero there. A sum that differs from its total by more than the share of the
-    platform in var('platform_totals_tolerance'), zero for one that it does not name, is
-    totals_differ: a read of the API that lost part of an account, which no check inside the
-    warehouse can see. A load that holds no totals at all, as one of a connector before the
-    totals came, is not checked. pairs gives, for each such source, its staging model of the
-    statistics of campaigns and that of the totals. -#}
+    Meta and TikTok do, the impressions and the spend of the rows of its campaigns, summed by day,
+    against the totals that the platform gives for the account in the same load, on each day of
+    the windows that the load gives the account; a day that the load holds no row of on one side
+    counts as zero there. A sum that differs from its total by more than the share of the platform
+    in var('platform_totals_tolerance'), zero for one that it does not name, is totals_differ: a
+    read of the API that lost part of an account, which no check inside the warehouse can see. The
+    clicks are not compared: the link clicks of a Meta account and the sum of its campaigns are
+    counted apart and differ on a healthy day, by up to 12.5% on a small one on the long-running
+    stand, while a lost part of an account shows in its impressions and its spend. A load that
+    holds no totals at all, as one of a connector before the totals came, is not checked. pairs
+    gives, for each such source, its staging model of the statistics of campaigns and that of the
+    totals. -#}
 {% macro quarantine_totals_findings(pairs, days) -%}
 {%- set tolerances = var('platform_totals_tolerance', {}) -%}
 with totals as (
@@ -691,7 +694,6 @@ with totals as (
         report_date,
         load_id,
         total_impressions as impressions,
-        total_clicks as clicks,
         total_spend as spend
     from {{ relation }}
     {%- endfor %}
@@ -715,14 +717,13 @@ campaigns as (
         account_id,
         report_date as day,
         sum(impressions) as impressions,
-        sum(clicks) as clicks,
         sum(spend) as spend
     from (
         {%- for relation, _ in pairs %}
         {%- if not loop.first %}
         union all
         {%- endif %}
-        select platform as source, account_id, report_date, impressions, clicks, spend
+        select platform as source, account_id, report_date, impressions, spend
         from {{ relation }}
         {%- endfor %}
     ) as r
@@ -735,7 +736,6 @@ account_days as (
         account_id,
         report_date as day,
         sum(impressions) as impressions,
-        sum(clicks) as clicks,
         sum(spend) as spend
     from totals
     group by source, account_id, report_date
@@ -748,10 +748,8 @@ compared as (
         w.load_id,
         w.day,
         coalesce(c.impressions, 0) as campaign_impressions,
-        coalesce(c.clicks, 0) as campaign_clicks,
         coalesce(c.spend, 0) as campaign_spend,
         coalesce(a.impressions, 0) as total_impressions,
-        coalesce(a.clicks, 0) as total_clicks,
         coalesce(a.spend, 0) as total_spend,
         {%- if tolerances %}
         case
@@ -776,14 +774,11 @@ select
     load_id,
     'totals_differ' as reason,
     'account_totals' as checked,
-    {{ quarantine_days('day') }} || ': impressions ' || sum(campaign_impressions) || ', clicks '
-        || sum(campaign_clicks) || ' and spend ' || sum(campaign_spend)
-        || ' in the campaigns, against ' || sum(total_impressions) || ', '
-        || sum(total_clicks) || ' and ' || sum(total_spend) || ' in the totals of the account'
-        as detail
+    {{ quarantine_days('day') }} || ': impressions ' || sum(campaign_impressions) || ' and spend '
+        || sum(campaign_spend) || ' in the campaigns, against ' || sum(total_impressions)
+        || ' and ' || sum(total_spend) || ' in the totals of the account' as detail
 from compared
 where abs(campaign_impressions - total_impressions) > share * abs(total_impressions)
-    or abs(campaign_clicks - total_clicks) > share * abs(total_clicks)
     or abs(campaign_spend - total_spend) > share * abs(total_spend)
 group by source, account_id, load_id
 {%- endmacro %}

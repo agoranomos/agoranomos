@@ -3627,26 +3627,30 @@ def test_g1_reads_the_fact_tables_of_raw_of_each_source_that_names_an_account():
 
 
 def test_g0a_checks_the_campaigns_of_an_account_against_its_totals_on_each_day():
-    # ADR-0035: the impressions, clicks and spend of the rows of the campaigns of a load, summed by
+    # ADR-0035: the impressions and spend of the rows of the campaigns of a load, summed by
     # account and day, against the totals that the platform gives for the account in the same
-    # load, a day without a row on one side as zero, within the share of the platform in the vars,
-    # zero for Google and a hundredth for Meta, whose spend is an estimate on each row (ADR-0050);
-    # a load with no totals at all, as one of a connector before them, passes.
+    # load, a day without a row on one side as zero, within the share of the platform in the vars:
+    # a ten-thousandth for Google, whose last day of a window can change between its two requests,
+    # and a hundredth for Meta, whose spend is an estimate on each row (ADR-0050), and for TikTok;
+    # a load with no totals at all, as one of a connector before them, passes. The clicks are not
+    # compared: the link clicks of a Meta account and the sum of its campaigns differ on a
+    # healthy day.
     project = PROJECT_FILE.read_text(encoding="utf-8")
     assert (
-        "\n  platform_totals_tolerance:\n    google_ads: 0\n    meta_ads: 0.01\n"
+        "\n  platform_totals_tolerance:\n    google_ads: 0.0001\n    meta_ads: 0.01\n"
         "    tiktok_ads: 0.01\n"
     ) in project
     text = macro_text("quarantine_totals_findings")
     assert "{%- set tolerances = var('platform_totals_tolerance', {}) -%}" in text
     assert "when w.source = '{{ platform }}' then {{ share | float }}" in text
     assert "join totalled as t\n        on t.source = d.source and t.load_id = d.load_id" in text
-    for measure in ("impressions", "clicks", "spend"):
+    for measure in ("impressions", "spend"):
         assert f"coalesce(c.{measure}, 0) as campaign_{measure}" in text, measure
         assert f"coalesce(a.{measure}, 0) as total_{measure}" in text, measure
         assert (
             f"abs(campaign_{measure} - total_{measure}) > share * abs(total_{measure})" in text
         ), measure
+    assert "clicks" not in text
     assert "'totals_differ' as reason" in text
     assert "group by source, account_id, load_id" in text
     # The model of the core keeps the totals of the windows that the run writes, of the accounts

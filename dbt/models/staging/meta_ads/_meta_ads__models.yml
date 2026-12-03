@@ -385,8 +385,9 @@ models:
       campaign, ad set and ad of the account, active, archived or deleted: the side of the platform
       of G0a (ADR-0035, ADR-0050), with the load of each row; clicks are the link clicks. It is
       empty until the first load. report_date, platform and account_id are its key.
-      int_g1_failures compares the statistics of the campaigns of each account and day with them,
-      and holds an account whose campaigns do not add up to them, within the share of
+      int_g1_failures compares the impressions and spend of the campaigns of each account and day
+      with them, but not the link clicks, which Meta counts apart at the two levels, and holds an
+      account whose campaigns do not add up to them, within the share of
       platform_totals_tolerance, out of the core and the marts, and core.platform_totals_daily
       keeps them. Its tests guard the marts: when one of them fails, dbt does not rebuild the models
       that read this one.

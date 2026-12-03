@@ -70,8 +70,9 @@ from {{ relation }}
 {#- The totals of an account by day, from the insights at the level of the account, which Meta
     sums over every campaign, ad set and ad of the account, active, archived or deleted: the
     platform side of G0a (ADR-0035, ADR-0050), for the connector of Meta, which reads them in a
-    request of their own; the demo has none. Clicks are the link clicks, as meta_stats takes them.
-    load_id is the load of the row, as core.platform_totals_daily keeps it. -#}
+    request of their own; the demo has none. Clicks are the link clicks, as meta_stats takes them,
+    which G0a does not compare, as Meta counts them apart at the two levels. load_id is the load
+    of the row, as core.platform_totals_daily keeps it. -#}
 {% macro meta_totals(relation, platform) %}
 select
     cast(date_start as date) as report_date,
