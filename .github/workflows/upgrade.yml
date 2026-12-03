@@ -15,8 +15,9 @@ name: Upgrade
 # after the weekly run of the Stack workflow, and by hand, with the tag of another release to
 # upgrade from if need be. GitHub may start a scheduled run hours late (the Upgrade of 18 November
 # 2026 started at 12:12), so the job keeps no distance from the daily load of the demo. It runs on
-# no pull request: one run takes two stacks, one after the other, and an hour or more. The secrets of the stack are
-# generated anew in every run, so the logs uploaded on failure hold nothing that lives on.
+# no pull request: one run takes two stacks, one after the other, and an hour or more. The secrets
+# of the stack are generated anew in every run, so the logs uploaded on failure hold nothing that
+# lives on.
 on:
   schedule:
     - cron: "41 3 * * 3" # Wednesday 03:41 UTC
