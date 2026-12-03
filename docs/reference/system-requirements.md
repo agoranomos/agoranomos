@@ -85,7 +85,7 @@ A card above the threshold moves to an aggregate by ADR-0037, and the stack test
 
 During the 20 clients the load of the host rose from 1.6 to 11, which those clients made on its four threads.
 
-**The scan of the values of fields.** Metabase 0.64.1 scans only the fields whose values it holds already, which it makes when a filter first asks for them, and skips the others (`src/metabase/sync/field_values.clj` at the tag v0.64.1). On these stacks no filter of such a field had been opened, so the scans of the two series made no query, and their 1.1 and 1.8 seconds measured nothing. The test therefore first asks for the values of every field of the marts that is a list, 96 fields ([Describe the marts](describe-the-marts.md)), as the filters of the dashboards ask for them over time, and then runs the scan, which reads the fields of each mart in one query. In a third run, on 12 November 2026, at the density of the agency and with the load of the host at 1.5 before it, the scan took 68.0 seconds and probed 84 fields in 12 queries, one for each mart that has such fields; their values were there already, from a run at the density of the limit just before, so asking for them took 3.0 seconds and was no first use. The scan reads every row of each view, so its time follows the rows of the whole history and not those of a day: by proportion, about 3 minutes for the 36 months of an agency and about 14 minutes for those of the limit, both estimates.
+**The scan of the values of fields.** Metabase 0.64.1 scans only the fields whose values it holds already, which it makes when a filter first asks for them, and skips the others (`src/metabase/sync/field_values.clj` at the tag v0.64.1, the same at v0.64.9.1). On these stacks no filter of such a field had been opened, so the scans of the two series made no query, and their 1.1 and 1.8 seconds measured nothing. The test therefore first asks for the values of every field of the marts that is a list, 96 fields ([Describe the marts](describe-the-marts.md)), as the filters of the dashboards ask for them over time, and then runs the scan, which reads the fields of each mart in one query. In a third run, on 12 November 2026, at the density of the agency and with the load of the host at 1.5 before it, the scan took 68.0 seconds and probed 84 fields in 12 queries, one for each mart that has such fields; their values were there already, from a run at the density of the limit just before, so asking for them took 3.0 seconds and was no first use. The scan reads every row of each view, so its time follows the rows of the whole history and not those of a day: by proportion, about 3 minutes for the 36 months of an agency and about 14 minutes for those of the limit, both estimates.
 
 **A run of the transform** beside the core of the agency took 789 seconds, and succeeded, against 812 seconds for the first run on the empty model before the generator: the raw layer held no load, so the run wrote no window of the profile, and its time does not grow with the core. R5 (#191) measured the write of windows at the density of the limit.
 
@@ -175,7 +175,7 @@ The limits are set from measurements made on 8 and 10 October 2026, that of `war
 - A service that runs all the time gets 1.25 times its highest peak, rounded up to a multiple of 128 MiB, and at least 256 MiB.
 - A one-shot setup job gets 1.5 times its highest peak, rounded up to a multiple of 128 MiB, and at least 128 MiB: it runs for seconds, and a sample can miss the moment of its peak.
 - The peaks are the highest of every measurement, with the limits or without them: a peak under a limit is never higher than without it, so this can only raise a limit. They come from measurements on a Mac (arm64) at the first start, during the stack tests and idle, and in CI on amd64 and arm64 during the stack tests, each in both variants. The one-shot jobs are measured at the first start, and in CI at the starts of the restores of the backups. `db-init` mostly ends before a sample catches it, and gets the minimum.
-- Metabase gives half of its limit to the heap of Java (`-XX:MaxRAMPercentage=50`). The other half holds what Java needs besides the heap, about 0.5 GiB for Metabase 0.64.1; Metabase 0.64.9.1, with a newer Clojure, is not measured yet. Its limit is at least 2,048 MiB.
+- Metabase gives half of its limit to the heap of Java (`-XX:MaxRAMPercentage=50`). The other half holds what Java needs besides the heap, about 0.5 GiB for Metabase 0.64.1. Metabase 0.64.9.1, with a newer Clojure, peaked at 1,468 MiB of its limit of 2,176 MiB in the stack tests in CI on 30 November 2026, with no process stopped ([CI, the stack tests of 30 November 2026](#ci-the-stack-tests-of-30-november-2026)); what it needs besides the heap is not measured apart. Its limit is at least 2,048 MiB.
 
 | Service | Highest peak | Where | Limit |
 |---|---:|---|---:|
@@ -215,7 +215,7 @@ On the minimum of 6 GB, 5,632 MiB as Docker reports it, the limits do not keep t
 
 ## Measured memory
 
-These tables were measured on 8 October 2026, with Airflow 3.3.2, Metabase 0.64.1, PostgreSQL 18.6 and Valkey 9.1.2 and with the default limits, on a Mac with Apple Silicon (arm64) in Docker Desktop 4.93.0 (Docker Engine 29.8.1, Docker Compose 5.5.1), with 7,935 MiB of memory and 4 CPUs as Docker reports them. Each variant started from empty volumes (first start), then ran the stack tests, then stood idle for 10 minutes. Every peak stays below its limit, and no process was killed and no container restarted.
+The newest measurement of every service, with the versions that `main` pins in December 2026, is in [CI, the stack tests of 30 November 2026](#ci-the-stack-tests-of-30-november-2026), at the end of this section. The tables of the Mac and of the Hetzner CAX21 before it are older: those of the Mac were measured on 8 October 2026, with Airflow 3.3.2, Metabase 0.64.1, PostgreSQL 18.6 and Valkey 9.1.2 and with the default limits, on a Mac with Apple Silicon (arm64) in Docker Desktop 4.93.0 (Docker Engine 29.8.1, Docker Compose 5.5.1), with 7,935 MiB of memory and 4 CPUs as Docker reports them. Each variant started from empty volumes (first start), then ran the stack tests, then stood idle for 10 minutes. Every peak stays below its limit, and no process was killed and no container restarted.
 
 These tables were measured with the limits of 8 October 2026; the limits of `airflow-scheduler`, in both variants, and of `airflow-worker` have grown since, as the table above says.
 
@@ -388,6 +388,34 @@ On 11 October 2026 the stack also ran in server mode on a Hetzner Cloud CAX21, t
 | proxy | 256 MiB | 30 MiB | 37 MiB | 0 | 0 |
 | warehouse-db | 256 MiB | 64 MiB | 100 MiB | 0 | 0 |
 | **Running services, total** | **6656 MiB** | **3562 MiB** | | | |
+
+### CI, the stack tests of 30 November 2026
+
+Run [46438973818](https://github.com/agoranomos/agoranomos/actions/runs/46438973818) of the Stack workflow, the weekly run on `main` of 30 November 2026, at commit `428967b`, with Airflow 3.4.0, Metabase 0.64.9.1, PostgreSQL 18.6 and Valkey 9.2.0 (9.2.1 since 3 December 2026), and with the limits of this page. Its 19 jobs of the stack ran the stack tests in local mode with the LocalExecutor and with the CeleryExecutor and in server mode, each on amd64 and on arm64 in three parts, and in local mode without the demo on amd64, and wrote 30 tables, with those of the restores in server mode and of the short cycle of the demo. Each peak is the highest of a service in the tables of its mode or variant; "Since start" is the highest in all of them, and n/a marks a service that does not run there or that no sample caught. No process was stopped at a limit and no container restarted.
+
+| Service | Limit | Peak, local mode | Peak, server mode | Peak, CeleryExecutor | Since start |
+|---|---:|---:|---:|---:|---:|
+| ai | 384 MiB | 85 MiB | n/a | 85 MiB | 89 MiB |
+| airflow-apiserver | 512 MiB | 426 MiB | 434 MiB | 445 MiB | 512 MiB |
+| airflow-dag-processor | 640 MiB | 433 MiB | 429 MiB | 451 MiB | 546 MiB |
+| airflow-init | 384 MiB | 195 MiB | 204 MiB | 225 MiB | n/a |
+| airflow-scheduler, LocalExecutor | 1280 MiB | 1029 MiB | 1032 MiB | n/a | 1280 MiB |
+| airflow-scheduler, CeleryExecutor | 640 MiB | n/a | n/a | 434 MiB | 477 MiB |
+| airflow-triggerer | 512 MiB | 260 MiB | 260 MiB | 271 MiB | 316 MiB |
+| airflow-worker | 1536 MiB | n/a | n/a | 1223 MiB | 1536 MiB |
+| backup | 256 MiB | n/a | 14 MiB | n/a | 26 MiB |
+| broker | 256 MiB | n/a | n/a | 9 MiB | 9 MiB |
+| db-init | 128 MiB | 3 MiB | n/a | 2 MiB | n/a |
+| demo-init | 128 MiB | 22 MiB | 23 MiB | 23 MiB | n/a |
+| marts-init | 384 MiB | 180 MiB | 179 MiB | 181 MiB | n/a |
+| metabase | 2176 MiB | 1408 MiB | 1468 MiB | 1468 MiB | 1564 MiB |
+| metabase-init | 128 MiB | 22 MiB | 22 MiB | 22 MiB | n/a |
+| metadata-export | 256 MiB | 171 MiB | 171 MiB | 170 MiB | n/a |
+| platform-db | 512 MiB | 220 MiB | 224 MiB | 234 MiB | 367 MiB |
+| proxy | 256 MiB | n/a | 16 MiB | n/a | 19 MiB |
+| warehouse-db | 384 MiB | 224 MiB | 223 MiB | 211 MiB | 384 MiB |
+
+Three services peaked above the highest peak from which their limit was set ([Memory limits](#memory-limits)): `airflow-apiserver` at 445 MiB, against 377 MiB, the scheduler of the LocalExecutor at 1,032 MiB, against 976 MiB, and `airflow-worker` at 1,223 MiB, against 1,175 MiB. "Since start" reached the limit of the scheduler of the LocalExecutor, of `airflow-worker`, of `airflow-apiserver` and of `warehouse-db`, which counts the page cache that the kernel takes back before it stops a process.
 
 ## When a service reaches its limit
 
