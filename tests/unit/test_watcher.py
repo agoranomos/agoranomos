@@ -21,6 +21,7 @@ PLUGIN = ROOT / "airflow" / "plugins" / "agoranomos_alerts.py"
 DAGS = ROOT / "airflow" / "dags"
 DAG_FILE = DAGS / "agoranomos_watcher.py"
 MACRO = ROOT / "dbt" / "macros" / "quarantine.sql"
+OPS_MODELS = ROOT / "dbt" / "models" / "ops" / "_ops__models.yml"
 NOW = datetime(2026, 11, 7, 9, 34, 5, tzinfo=UTC)
 EARLY = datetime(2026, 11, 7, 5, 0, tzinfo=UTC)
 DAY = timedelta(days=1)
@@ -171,6 +172,78 @@ def test_every_source_of_the_base_package_has_a_lag():
     assert sources - {"loads", "settings"} <= set(watcher.LAG_DAYS)
     # GA4 (ADR-0054) loads once a day as the others.
     assert watcher.LAG_DAYS["ga4"] == 1
+
+
+def rate(source="bank_of_italy", late=True, in_use=True, gap_days=0, last_day=date(2026, 11, 2)):
+    """A row of ops.ops_rates as RATES_SQL reads it."""
+    first_gap = date(2025, 5, 14) if gap_days else None
+    age = 4 if late else 1
+    return (source, "USD", last_day, age, late, in_use, first_gap, gap_days)
+
+
+def test_the_rates_check_reads_columns_that_the_view_of_the_rates_has():
+    text = OPS_MODELS.read_text(encoding="utf-8")
+    model = text[text.index("  - name: ops_rates\n") :]
+    model = model[: model.index("\n  - name: ", 1)]
+    columns = set(re.findall(r"^      - name: (\w+)$", model, re.M))
+    [listed] = re.findall(r"SELECT (.*) FROM ops\.ops_rates", watcher.RATES_SQL)
+    assert {name.strip() for name in listed.split(",")} <= columns
+
+
+def test_a_late_rate_of_a_source_in_use_is_a_problem_of_its_source_and_age():
+    [problem] = watcher.rates_problems([rate()], set(), NOW)
+    assert (problem.kind, problem.subject, problem.reason) == (
+        "rates",
+        "bank_of_italy",
+        "rate_late",
+    )
+    assert problem.detail == "last rate 2026-11-02, 4 business days ago"
+
+
+@pytest.mark.parametrize(
+    ("row", "late"),
+    [
+        # Fresh.
+        (rate(late=False), set()),
+        # The ECB while the Bank of Italy publishes each currency: the age of its last rate that
+        # the core took grows while its loads go on.
+        (rate("ecb", in_use=False), set()),
+        # A source whose loads stopped, as one paused, is a late account, and the late check
+        # names it alone.
+        (rate(), {"bank_of_italy"}),
+        # The rates of the file of the deployment are never late, and the row without a source,
+        # while the core holds no rate, has no age.
+        (rate("deployment", late=False), set()),
+        ((None, "USD", None, None, None, None, None, 0), set()),
+        # The first source before its first rate, as on a deployment that keeps it paused.
+        (("bank_of_italy", "USD", None, None, None, True, None, 0), set()),
+    ],
+)
+def test_a_rate_that_is_fresh_unused_or_whose_loads_are_late_is_no_problem(row, late):
+    assert watcher.rates_problems([row], late, NOW) == []
+
+
+def test_days_without_a_rate_are_one_problem_with_their_count_and_first_day():
+    # The days are the same on every row of the view, and the late source of the rates is a
+    # problem of its own.
+    rows = [rate(gap_days=548), rate("ecb", late=False, in_use=False, gap_days=548)]
+    found = watcher.rates_problems(rows, set(), NOW)
+    assert [(p.subject, p.reason) for p in found] == [
+        ("bank_of_italy", "rate_late"),
+        ("", "rate_missing"),
+    ]
+    assert found[1].detail == "548 days of the facts without a rate into USD from 2025-05-14"
+    [one] = watcher.rates_problems([rate(late=False, gap_days=1)], set(), NOW)
+    assert one.detail == "1 day of the facts without a rate into USD from 2025-05-14"
+
+
+def test_the_sources_with_a_late_account_are_those_of_the_late_check():
+    rows = [
+        ("ecb", "EUR", date(2026, 11, 5), None),
+        ("bank_of_italy", "EUR", date(2026, 10, 30), None),
+        ("nbk", "KZT", date(2026, 11, 5), None),
+    ]
+    assert watcher.late_sources(rows, NOW) == {"bank_of_italy"}
 
 
 def test_the_short_cycles_are_the_dags_of_the_current_day_and_what_they_wait_for():
@@ -414,7 +487,7 @@ def row(item, notified_at=None, recovered_at=None):
     return watcher.Row(item.kind, item.subject, item.reason, item.since, notified_at, recovered_at)
 
 
-ALL = {"quarantine", "late", "intraday", "backup", "disk"}
+ALL = {"quarantine", "late", "rates", "intraday", "backup", "disk"}
 
 
 def test_a_new_problem_gets_a_row_and_a_message():
@@ -528,14 +601,22 @@ class Warehouse:
     """A stand-in of the warehouse, as the watcher reads and writes it through psycopg2: the
     relations that exist, the rows of the two checks, and ops.alert_state as a dict."""
 
-    def __init__(self, quarantine=(), late=(), loads=(), relations=None):
+    def __init__(self, quarantine=(), late=(), rates=(), loads=(), relations=None):
         self.relations = (
-            {"ops.ops_quarantine", "core.loads", "core.dim_account", "ops.ops_loads"}
+            {
+                "ops.ops_quarantine",
+                "core.loads",
+                "core.dim_account",
+                "ops.ops_rates",
+                "ops.ops_loads",
+            }
             if relations is None
             else relations
         )
         self.quarantine = list(quarantine)
         self.late = list(late)
+        self.rates = list(rates)
+        self.kind_comment = None
         self.loads = list(loads)
         self.state: dict[tuple[str, str, str], list] = {}
         self.statements: list[str] = []
@@ -584,12 +665,18 @@ class Cursor:
             self.result = [(values[0] in w.relations,)]
         elif sql.startswith(("CREATE TABLE", "COMMENT ON")):
             w.relations.add(watcher.TABLE)
+            if sql.startswith(f"COMMENT ON COLUMN {watcher.TABLE}.kind IS "):
+                w.kind_comment = sql.split(" IS ", 1)[1].strip("'")
+        elif sql == watcher.KIND_COMMENT_SQL:
+            self.result = [(w.kind_comment,)]
         elif sql == "SELECT now()":
             self.result = [(NOW,)]
         elif sql == watcher.QUARANTINE_SQL:
             self.result = w.quarantine
         elif sql == watcher.LATE_SQL:
             self.result = w.late
+        elif sql == watcher.RATES_SQL:
+            self.result = w.rates
         elif sql == watcher.INTRADAY_SQL:
             self.result = w.loads
         elif sql.startswith("SELECT kind, subject"):
@@ -678,6 +765,48 @@ def test_a_run_creates_its_table_as_transformer_and_names_a_new_problem_once(cre
     run(warehouse, tmp_path, sent=sent)
     assert sent[-1][0] == "agoranomos: 1 problem gone"
     assert warehouse.state == {}
+
+
+def test_a_table_of_an_earlier_release_gets_the_comments_of_this_one(credentials, tmp_path):
+    # The comment of the column kind names the kinds of the checks: a run that finds the comment
+    # of an earlier release writes the comments again, and the next run leaves them.
+    warehouse = Warehouse()
+    warehouse.relations.add(watcher.TABLE)
+    warehouse.kind_comment = "What the check looks at: quarantine, late, backup or disk."
+    run(warehouse, tmp_path)
+    assert warehouse.kind_comment == watcher.KIND_COMMENT
+    assert not any(s.startswith("CREATE TABLE") for s in warehouse.statements)
+    assert (
+        sum(s.startswith("COMMENT ON") for s in warehouse.statements) == len(watcher.TABLE_SQL) - 1
+    )
+    warehouse.statements.clear()
+    run(warehouse, tmp_path)
+    assert not any(s.startswith("COMMENT ON") for s in warehouse.statements)
+
+
+def test_a_late_rate_whose_source_loads_is_named_and_one_whose_loads_stopped_is_not(
+    credentials, tmp_path
+):
+    # The Bank of Italy loads every day and brings no newer rate; the ECB is late too, but its
+    # loads stopped, which the late check names.
+    warehouse = Warehouse(
+        late=[
+            ("bank_of_italy", "EUR", date(2026, 11, 6), None),
+            ("ecb", "EUR", date(2026, 11, 1), None),
+        ],
+        rates=[rate(), rate("ecb")],
+    )
+    sent = []
+    run(warehouse, tmp_path, sent=sent)
+    [(title, body, _)] = sent
+    assert title == "agoranomos: 2 new problems"
+    assert (
+        "- rate_late, bank_of_italy, since 2026-11-07 09:34 UTC (last rate 2026-11-02, 4 business "
+        "days ago)" in body
+    )
+    assert "- late, ecb EUR, since" in body
+    assert "rate_late, ecb" not in body
+    assert ("rates", "bank_of_italy", "rate_late") in warehouse.state
 
 
 def test_a_short_cycle_that_stops_is_named_kept_while_held_and_gone_once_paused(

@@ -14,6 +14,19 @@ the alerts that it sends of it through Apprise (ADR-0045):
   the same accounts, by is_in_settings of ops.ops_loads (metabase/ops.py). A late account that
   leaves the settings is gone at the first run of the watcher after the run of the transform that
   marks it, as any problem that goes away;
+- rates: the rates into the reporting currency of ops.ops_rates (ADR-0042), which the late check
+  does not see while the loads of their sources go on. rate_late for a source whose last rate that
+  the core holds is more than 3 business days old, is_late, while the core takes a rate of it for
+  the newest day of the rates, is_in_use, and none of its accounts is late: the loads come and
+  bring no newer rate, as when a bank publishes none. A source that serves no currency of the
+  accounts, as the ECB while the Bank of Italy publishes each of them, keeps the age of the last
+  rate that the core took of it, and is not in use; a source whose loads stopped, as one paused,
+  is late, and the late check names it alone. rate_missing, once, when days of the facts have no
+  rate into the reporting currency, days_without_rate, as after a change of
+  AGORANOMOS_REPORTING_CURRENCY until the next load of the rates takes their history again, while
+  their amounts in that currency are empty: the days of an account in quarantine with
+  missing_rate, which the quarantine names, do not count. The card Age of the rates of the Ops
+  collection shows the rows of the view (metabase/ops.py);
 - intraday: each account of a short cycle of the current day that is on (ADR-0051) whose last load,
   of the kind intraday or whole, as ops.ops_loads gives them from the journals of the raw layer, is
   older than intraday_limit: twice the longest gap between two runs of the cycle, at the hours
@@ -41,18 +54,19 @@ the alerts that it sends of it through Apprise (ADR-0045):
 - disk: disk_low when the disk of the volume of the logs of Airflow, the disk of the data of
   Docker, has less free space than ./agoranomos up needs to start, 10 GiB.
 
-Each problem is a row of ops.alert_state, by its kind, its subject (the platform and the account, or
-nothing) and its reason. The watcher sends one message for a run that finds something to say: the
-problems that are new, those that have gone away, and once a day, when the last message about them
-is a day old, every problem that remains. A message that does not go out leaves the rows as they
-were, so the next run sends it again; a recovery that has not gone out in a day is dropped, and so
-is a problem that went away before any message named it. A check that fails leaves the rows of its
-kind as they were, and the task fails once the other checks have run. With no address in
-AGORANOMOS_ALERT_URLS, the rows are kept and nothing is sent: the problems that remain go out with
-the first run after an address is set.
+Each problem is a row of ops.alert_state, by its kind, its subject (the platform and the account,
+the source of a rate, or nothing) and its reason. The watcher sends one message for a run that finds
+something to say: the problems that are new, those that have gone away, and once a day, when the
+last message about them is a day old, every problem that remains. A message that does not go out
+leaves the rows as they were, so the next run sends it again; a recovery that has not gone out in a
+day is dropped, and so is a problem that went away before any message named it. A check that fails
+leaves the rows of its kind as they were, and the task fails once the other checks have run. With no
+address in AGORANOMOS_ALERT_URLS, the rows are kept and nothing is sent: the problems that remain go
+out with the first run after an address is set.
 
-A message holds codes, IDs and dates, never an amount and never text that came from a platform:
-detail of ops.ops_quarantine, which holds what the check refused, is not read.
+A message holds codes, IDs, dates and counts of days, never an amount and never text that came from
+a platform: detail of ops.ops_quarantine, which holds what the check refused, is not read, and the
+rates themselves are not either.
 
 The watcher connects as transformer, which owns the schema ops and creates the table there on its
 first run (table_sql): no role gets a new right. The table holds codes, IDs and times, and no
@@ -341,6 +355,33 @@ class TaskAirflow:
         return bool(self.ti.get_dr_count(dag_id=dag_id, states=["queued", "running"]))
 
 
+def late_sources(rows: Iterable[tuple[Any, ...]], now: datetime) -> set[str]:
+    """The sources with a late account among the rows of the late check."""
+    return {str(row[0]) for row in rows if late_problems([row], now)}
+
+
+def rates_problems(rows: Iterable[tuple[Any, ...]], late: set[str], now: datetime) -> list[Problem]:
+    """The problems of the rows of ops.ops_rates (source, reporting currency, last rate, business
+    days since it, is_late, is_in_use, first day without a rate, days without a rate): the late
+    rate of each source in use that is not in late, the sources with a late account, and the days
+    without a rate, once."""
+    from agoranomos_alerts import plain
+
+    found = []
+    missing = None
+    for source, currency, last_day, age, is_late, in_use, first_gap, gap_days in rows:
+        if source and is_late and in_use and str(source) not in late and last_day is not None:
+            detail = f"last rate {last_day.isoformat()}, {count(int(age), 'business day')} ago"
+            found.append(Problem("rates", plain(source, 40), "rate_late", now, detail))
+        if gap_days and first_gap is not None and missing is None:
+            detail = (
+                f"{count(int(gap_days), 'day')} of the facts without a rate into"
+                f" {plain(currency, 3)} from {first_gap.isoformat()}"
+            )
+            missing = Problem("rates", "", "rate_missing", now, detail)
+    return [*found, *([missing] if missing else [])]
+
+
 def epoch(value: object) -> datetime | None:
     """A number of seconds since 1970 as a time, or None for anything else and for 0."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -479,6 +520,9 @@ def message(result: Plan, now: datetime) -> tuple[str, str, str]:
     return title, "\n".join(body), kind
 
 
+# The comment of the column kind, which names the kinds of the checks: a run that finds another
+# one, as on a table that an earlier release created, writes the comments again.
+KIND_COMMENT = "What the check looks at: quarantine, late, rates, intraday, backup or disk."
 TABLE_SQL = (
     f"CREATE TABLE IF NOT EXISTS {TABLE} ("
     " kind text NOT NULL,"
@@ -491,12 +535,12 @@ TABLE_SQL = (
     f"COMMENT ON TABLE {TABLE} IS 'The problems that the DAG agoranomos_watcher sees and the"
     " alerts that it sent about them (ADR-0045): one row for each kind, subject and reason. The"
     " watcher writes it as transformer. It holds codes, IDs and times only.'",
-    f"COMMENT ON COLUMN {TABLE}.kind IS 'What the check looks at: quarantine, late, intraday,"
-    " backup or disk.'",
+    f"COMMENT ON COLUMN {TABLE}.kind IS '{KIND_COMMENT}'",
     f"COMMENT ON COLUMN {TABLE}.subject IS 'The platform and the ID of the account, separated by"
-    " a space, or empty for the backups and the disk.'",
+    " a space, the source of a late rate, or empty for days without a rate, the backups and the"
+    " disk.'",
     f"COMMENT ON COLUMN {TABLE}.reason IS 'The code of the reason, such as unknown_currency,"
-    " late, intraday_stopped, backup_late or disk_low.'",
+    " late, rate_late, intraday_stopped, backup_late or disk_low.'",
     f"COMMENT ON COLUMN {TABLE}.since IS 'When the problem began, as the journal of quarantine"
     " says for an account in quarantine, and else when the watcher first saw it.'",
     f"COMMENT ON COLUMN {TABLE}.notified_at IS 'When the last alert that named the problem went"
@@ -505,6 +549,7 @@ TABLE_SQL = (
     " the alert of that has not gone out; none while the problem remains.'",
 )
 
+KIND_COMMENT_SQL = f"SELECT col_description('{TABLE}'::regclass, 1)"
 QUARANTINE_SQL = "SELECT platform, account_id, reason, since FROM ops.ops_quarantine"
 # The accounts whose last whole day the late check compares, with their time zones: an account that
 # the registry marks as not active is left out, and one that it does not hold is kept.
@@ -514,6 +559,11 @@ LATE_SQL = (
     " LEFT JOIN core.dim_account AS a ON a.platform = l.source AND a.account_id = l.account_id"
     " WHERE l.outcome = 'loaded' AND l.kind <> 'intraday' AND coalesce(a.is_active, true)"
     " GROUP BY l.source, l.account_id, a.time_zone"
+)
+# The rows of the view of the rates, one for each source, with the days without a rate on each.
+RATES_SQL = (
+    "SELECT rate_source, reporting_currency, last_rate_date, business_days_since_rate, is_late,"
+    " is_in_use, first_day_without_rate, days_without_rate FROM ops.ops_rates"
 )
 # The accounts of the sources of the short cycles, with their last whole load, their last load of
 # the kind intraday, and whether the settings of the model name them, which the card Late accounts
@@ -588,6 +638,11 @@ def watch(
             if not exists(cursor, TABLE):
                 for statement in TABLE_SQL:
                     cursor.execute(statement)
+            else:
+                cursor.execute(KIND_COMMENT_SQL)
+                if cursor.fetchone()[0] != KIND_COMMENT:
+                    for statement in TABLE_SQL[1:]:
+                        cursor.execute(statement)
             cursor.execute("SELECT now()")
             now = now or cursor.fetchone()[0]
         checks: dict[str, Callable[[Any], list[Problem]]] = {
@@ -596,6 +651,11 @@ def watch(
             ),
             "late": lambda cursor: late_problems(
                 rows_of(cursor, ("core.loads", "core.dim_account"), LATE_SQL), now
+            ),
+            "rates": lambda cursor: rates_problems(
+                rows_of(cursor, ("ops.ops_rates",), RATES_SQL),
+                late_sources(rows_of(cursor, ("core.loads", "core.dim_account"), LATE_SQL), now),
+                now,
             ),
             "backup": lambda _: backup_problems(read_backup_status(backup_status), now),
             "intraday": lambda cursor: short_cycle_problems(cursor, airflow, now),

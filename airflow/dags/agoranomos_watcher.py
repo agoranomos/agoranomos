@@ -1,8 +1,9 @@
 """The watcher of agoranomos (ADR-0045): every 15 minutes it checks what no failed task shows, the
-accounts in quarantine, the accounts whose data is late, the short cycles of the current day that
-stopped, the backups and the free disk, and sends an alert through Apprise to the addresses of
-AGORANOMOS_ALERT_URLS when something changes, once a day while a problem remains, and when it is
-gone. A failed run of any DAG is the plugin's to report (airflow/plugins/agoranomos_alerts.py).
+accounts in quarantine, the accounts whose data is late, the age of the rates, the short cycles
+of the current day that stopped, the backups and the free disk, and sends an alert through
+Apprise to the addresses of AGORANOMOS_ALERT_URLS when something changes, once a day while a
+problem remains, and when it is gone. A failed run of any DAG is the plugin's to report
+(airflow/plugins/agoranomos_alerts.py).
 
 agoranomos_watcher runs at 4, 19, 34 and 49 minutes past each hour in UTC, away from the times of
 the other DAGs of the base package. It reads, and writes the rows of its own table only, so it

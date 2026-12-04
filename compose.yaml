@@ -477,8 +477,8 @@ services:
 
   airflow-apiserver:
     <<: *airflow
-    mem_limit: ${AIRFLOW_APISERVER_MEMORY:-512m}
-    memswap_limit: ${AIRFLOW_APISERVER_MEMORY:-512m}
+    mem_limit: ${AIRFLOW_APISERVER_MEMORY:-640m}
+    memswap_limit: ${AIRFLOW_APISERVER_MEMORY:-640m}
     command: ["api-server"]
     ports:
       - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
@@ -516,8 +516,8 @@ services:
     <<: *airflow
     # It runs the tasks, so it gets the limit of the tasks. With CeleryExecutor the worker runs them,
     # with a limit of its own, and this service gets a smaller one (compose.celery.yaml).
-    mem_limit: ${AIRFLOW_TASKS_MEMORY:-1280m}
-    memswap_limit: ${AIRFLOW_TASKS_MEMORY:-1280m}
+    mem_limit: ${AIRFLOW_TASKS_MEMORY:-1408m}
+    memswap_limit: ${AIRFLOW_TASKS_MEMORY:-1408m}
     command: ["scheduler"]
     environment:
       <<: *airflow-environment
@@ -748,8 +748,10 @@ services:
     profiles: [core]
     restart: "no"
     user: "65534:65534"
-    mem_limit: 256m
-    memswap_limit: 256m
+    # 1.5 times its peak of 171 MiB in the stack tests of 30 November 2026, by the formula of the
+    # one-shot jobs (docs/reference/system-requirements.md).
+    mem_limit: 384m
+    memswap_limit: 384m
     entrypoint: ["python", "/opt/agoranomos/metabase/metadata.py", "export"]
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
@@ -820,8 +822,16 @@ services:
     tmpfs:
       - /tmp
     networks: [data]
+    # It needs nothing of metadata-export, and waits for it for two reasons. The two never run at
+    # once, nor the three with airflow-init, so the largest group of one-shot jobs that can run at
+    # the same time, which the memory budget counts, is two jobs of 384 MiB (ADR-0048). And the
+    # path of Metabase, metabase-init after metadata-export and marts-init, stays free of Airflow:
+    # in server mode a failed airflow-init leaves metabase-init and the proxy, and so the
+    # dashboards, as they are. metabase-init waited for both jobs already.
     depends_on:
       db-init:
+        condition: service_completed_successfully
+      metadata-export:
         condition: service_completed_successfully
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
