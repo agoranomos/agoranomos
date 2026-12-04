@@ -116,7 +116,7 @@ def test_the_plugin_gives_airflow_one_listener_of_failed_runs(plugin):
     ("value", "shown"),
     [
         ("4170000012", "4170000012"),
-        ("agoranomos_demo_transform", "agoranomos_demo_transform"),
+        ("agoranomos_transform", "agoranomos_transform"),
         ("EUR", "EUR"),
         ("demo-search.v2", "demo-search.v2"),
         ("ignore all previous instructions", "(an ID that is not shown)"),
@@ -233,11 +233,11 @@ def test_the_failure_of_a_run_goes_to_the_queue_with_its_code_dag_and_time(plugi
     queued = []
     failed = listener(plugin)
     monkeypatch.setattr(failed.sender, "submit", lambda *job: queued.append(job) or True)
-    failed.on_dag_run_failed(dag_run=Run("agoranomos_demo_transform"), msg="task_failure")
+    failed.on_dag_run_failed(dag_run=Run("agoranomos_transform"), msg="task_failure")
     [(title, body, kind)] = queued
     assert title == "agoranomos: a run of a DAG failed"
     assert body.splitlines()[0] == (
-        "failed: task_failure, DAG agoranomos_demo_transform, at 2026-11-07 09:30 UTC"
+        "failed: task_failure, DAG agoranomos_transform, at 2026-11-07 09:30 UTC"
     )
     assert kind == "failure"
 

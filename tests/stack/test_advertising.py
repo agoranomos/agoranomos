@@ -32,7 +32,7 @@ def board(metabase_url, session):
 def clients_in_the_marts(env, metabase_url, session, board):
     """The clients that the filter offers and that the marts hold. A filter that is a list offers
     what the last scan of Metabase saw, so a scan in the minutes when a test of
-    test_demo_transform.py has clients of its own in the marts leaves them in the list until the
+    test_transform.py has clients of its own in the marts leaves them in the list until the
     next scan, which is how a daily scan works and says nothing of the filters."""
     path = f"/api/dashboard/{board['id']}/params/client/values"
     held = set(warehouse_output(env, "SELECT client_name FROM marts.clients").splitlines())

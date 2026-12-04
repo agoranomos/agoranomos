@@ -41,7 +41,7 @@ def test_no_dag_file_imports_another():
         "agoranomos_demo_daily",
         "agoranomos_demo_history",
         "agoranomos_demo_intraday",
-        "agoranomos_demo_transform",
+        "agoranomos_transform",
         "agoranomos_bank_of_italy_daily",
         "agoranomos_ecb_daily",
         "agoranomos_google_ads_daily",
@@ -80,10 +80,10 @@ def test_the_transform_runs_when_the_demo_the_rates_or_a_platform_have_loaded():
     # one run of the history or of the daily load starts one run of the transform, after its last
     # platform, and not one after its first platform and one more for the other four, the first
     # reading tables whose days the loads still replace. One run at a time, as before.
-    text = (DAGS / "agoranomos_demo_transform.py").read_text(encoding="utf-8")
+    text = (DAGS / "agoranomos_transform.py").read_text(encoding="utf-8")
     assert "schedule=LOADED" in text
     assert "max_active_runs=1" in text
-    found = imports(DAGS / "agoranomos_demo_transform.py")
+    found = imports(DAGS / "agoranomos_transform.py")
     assert ("agoranomos_pipelines.assets", ["LOADED", "TRANSFORMED"]) in found
     assert ("airflow.sdk", ["Asset", "AssetAll", "AssetAny"]) in imports(ASSETS)
     assets = ASSETS.read_text(encoding="utf-8")
@@ -122,7 +122,7 @@ def keyword_values(path: Path, name: str) -> list[ast.AST]:
 def test_the_transform_renders_from_the_manifest_in_the_pool_of_dbt():
     # ADR-0027: Cosmos renders the tasks from the manifest that metadata-export writes, and the
     # tasks of dbt run in the pool dbt, set on the task group so that other tasks stay out of it.
-    path = DAGS / "agoranomos_demo_transform.py"
+    path = DAGS / "agoranomos_transform.py"
     text = path.read_text(encoding="utf-8")
     assert "LoadMode.DBT_MANIFEST" in text
     assert "LoadMode.DBT_LS" not in text
@@ -151,7 +151,7 @@ def test_a_test_of_two_nodes_runs_in_the_task_of_the_one_that_depends_on_the_oth
     # on the other, after both, and its failure stops the models below. Eager, the default: the task
     # of either node runs it, on a first run also before the other exists. test_dbt_project.py
     # checks the dependencies.
-    path = DAGS / "agoranomos_demo_transform.py"
+    path = DAGS / "agoranomos_transform.py"
     calls = {
         node.func.id: {k.arg: ast.unparse(k.value) for k in node.keywords}
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
@@ -167,7 +167,7 @@ def test_the_transform_loads_the_settings_of_the_model_before_dbt():
     # The first task loads extensions/model/*.toml (ADR-0024), outside the pool of dbt, and every
     # task of dbt comes after it, so a mistake in a file stops the run before dbt. dlt is imported
     # inside the task, not at the top: the DAG processor parses the file often.
-    path = DAGS / "agoranomos_demo_transform.py"
+    path = DAGS / "agoranomos_transform.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
     [function] = [
         node
@@ -217,7 +217,7 @@ def test_one_task_pins_the_loads_before_every_other_task_of_dbt():
     # not in on-run-start, which every call of dbt runs, one for each node (ADR-0028). The macro
     # pins only with the run of Airflow that JOB_ENV gives it, so dbt by hand pins nothing. A pin
     # updates no asset.
-    path = DAGS / "agoranomos_demo_transform.py"
+    path = DAGS / "agoranomos_transform.py"
     calls = {
         node.func.id: {k.arg: ast.unparse(k.value) for k in node.keywords}
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
@@ -245,7 +245,7 @@ def test_the_core_accepts_the_loads_of_a_run_and_the_raw_layer_loses_them_after_
     # skipped task of dbt stops: the acceptance as transformer, then the cleanup of raw as loader,
     # each with retries, as each step finds what is left. Neither runs dbt, so neither is in its
     # pool, and both import their module in the task.
-    path = DAGS / "agoranomos_demo_transform.py"
+    path = DAGS / "agoranomos_transform.py"
     found = decorators(path)
     assert found["accept"] == [
         "task(task_id='accept', retries=2, retry_delay=timedelta(minutes=1))"
@@ -275,7 +275,7 @@ def test_the_transform_builds_elementary_in_one_task_and_records_its_run():
     # ADR-0029: one task builds the models of the package elementary, before the other tasks of
     # dbt, and the task group leaves them out; every task of dbt gives dbt the DAG and the run of
     # Airflow, which elementary records, and none runs dbt deps.
-    path = DAGS / "agoranomos_demo_transform.py"
+    path = DAGS / "agoranomos_transform.py"
     text = path.read_text(encoding="utf-8")
     assert 'ELEMENTARY = ["package:elementary"]' in text
     assert 'JOB_ENV = {"DBT_JOB_ID": "{{ dag.dag_id }}", "DBT_JOB_RUN_ID": "{{ run_id }}"}' in text
@@ -374,7 +374,7 @@ def test_the_daily_load_runs_after_midnight_in_every_time_zone_of_the_demo():
 def test_the_demo_dags_start_paused():
     # Without the demo profile no job unpauses the demo DAGs, and the docs say that they stay
     # paused: Airflow pauses a new DAG (compose.yaml says so too), unless the DAG says otherwise.
-    for name in (*LOAD_DAGS, "agoranomos_demo_transform.py"):
+    for name in LOAD_DAGS:
         tree = ast.parse((DAGS / name).read_text(encoding="utf-8"))
         overrides = [
             node
@@ -387,6 +387,82 @@ def test_the_demo_dags_start_paused():
             if not (isinstance(node.value, ast.Constant) and node.value.value is True)
         ]
         assert not unpaused, f"{name} sets is_paused_upon_creation to something other than True"
+
+
+def test_the_transform_starts_unpaused_and_the_earlier_one_is_gone():
+    # The transform asks no one outside the stack and runs only after a load, so it starts
+    # unpaused: a new deployment never unpauses it, and one that updates from v0.6, whose
+    # agoranomos_demo_transform a person or demo-init unpaused, finds it unpaused too. Its tags
+    # name no demo, as every deployment runs it.
+    path = DAGS / "agoranomos_transform.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    keywords = {
+        node.arg: ast.unparse(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.keyword)
+        and node.arg in ("dag_id", "is_paused_upon_creation", "tags")
+    }
+    assert keywords == {
+        "dag_id": "'agoranomos_transform'",
+        "is_paused_upon_creation": "False",
+        "tags": "['agoranomos']",
+    }
+    assert not (DAGS / "agoranomos_demo_transform.py").exists()
+
+
+# The version of Airflow of the image of v0.6.0, the one release that the current one updates from
+# (ADR-0059), as its airflow/Dockerfile names it: the stack of v0.6.0 reads the DAG files of the
+# checkout between git checkout and ./agoranomos up.
+AIRFLOW_OF_V0_6_0 = "3.3.2"
+
+
+def guard_of_the_transform() -> tuple[ast.Module, object]:
+    """The file of the transform as a tree, and its function on_the_image_of_this_release, run from
+    its own source with what it reads, re and FIRST_AIRFLOW: the DAG file itself needs Airflow."""
+    tree = ast.parse((DAGS / "agoranomos_transform.py").read_text(encoding="utf-8"))
+    kept = [
+        node
+        for node in tree.body
+        if (isinstance(node, ast.FunctionDef) and node.name == "on_the_image_of_this_release")
+        or (
+            isinstance(node, ast.Assign)
+            and [ast.unparse(target) for target in node.targets] == ["FIRST_AIRFLOW"]
+        )
+    ]
+    namespace: dict[str, object] = {"re": __import__("re")}
+    exec(compile(ast.Module(body=kept, type_ignores=[]), "guard", "exec"), namespace)  # noqa: S102
+    return tree, namespace["on_the_image_of_this_release"]
+
+
+def test_the_guard_keeps_the_transform_on_the_image_and_off_that_of_v0_6_0():
+    # The file defines the DAG only when the guard lets it: a wrong guard would drop the transform
+    # of every deployment. The version of Airflow of the image of the checkout passes it, and that
+    # of v0.6.0 does not, so the stack of v0.6.0 never creates the DAG during an update.
+    tree, guard = guard_of_the_transform()
+    [line] = [
+        line
+        for line in (ROOT / "airflow" / "Dockerfile").read_text(encoding="utf-8").splitlines()
+        if line.startswith("FROM apache/airflow:")
+    ]
+    version = line.removeprefix("FROM apache/airflow:").split("-", 1)[0]
+    assert guard(version), version
+    assert not guard(AIRFLOW_OF_V0_6_0)
+    assert guard("3.10.0")
+    assert guard("4.0.0")
+    assert not guard("not a version")
+    # The one call that defines the DAG is the body of that guard, at the end of the module.
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "agoranomos_transform"
+    ]
+    assert len(calls) == 1
+    last = tree.body[-1]
+    assert isinstance(last, ast.If)
+    assert ast.unparse(last.test) == "on_the_image_of_this_release(AIRFLOW_VERSION)"
+    assert [ast.unparse(node) for node in last.body] == ["agoranomos_transform()"]
+    assert last.orelse == []
+    assert ("airflow", ["__version__"]) in imports(DAGS / "agoranomos_transform.py")
 
 
 ECB_DAILY = DAGS / "agoranomos_ecb_daily.py"

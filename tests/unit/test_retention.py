@@ -49,7 +49,8 @@ CLEANED = {
 # Stands in for airflow.__main__: main() writes each command line to FAKE_RECORD, one JSON list a
 # line, and makes a db clean fail as FAKE_FAIL says: integrity raises an error of its own class
 # named IntegrityError, as SQLAlchemy does, and exit raises SystemExit, as db clean does when it
-# has no table to clean.
+# has no table to clean. A dags pause prints what Airflow 3.4.0 prints with --output json: the DAG
+# with its earlier pause state when FAKE_UNPAUSED names it, and an empty list otherwise.
 FAKE_MAIN = """
 import json
 import os
@@ -63,6 +64,9 @@ class IntegrityError(Exception):
 def main():
     with open(os.environ["FAKE_RECORD"], "a", encoding="utf-8") as handle:
         handle.write(json.dumps(sys.argv[1:]) + "\\n")
+    if sys.argv[1:3] == ["dags", "pause"]:
+        found = sys.argv[3] == os.environ.get("FAKE_UNPAUSED")
+        print(json.dumps([{"dag_id": sys.argv[3], "is_paused": False}] if found else []))
     if sys.argv[1:3] == ["db", "clean"]:
         fail = os.environ.get("FAKE_FAIL", "")
         if fail == "integrity":
@@ -81,6 +85,95 @@ import types
 @contextlib.contextmanager
 def get_application_builder():
     yield types.SimpleNamespace(sm=types.SimpleNamespace(find_user=lambda username: None))
+"""
+# Stand in for the models and states of Airflow 3.4.0 that airflow-init reads to end the runs of
+# agoranomos_demo_transform that an update cut off: DagRun.find gives the runs of FAKE_RUNS, a JSON
+# object of run IDs and their states, each with the states of its tasks by task ID, and every
+# set_state is written to FAKE_STATES, one JSON list a line.
+FAKE_STATE = """
+from enum import Enum
+
+
+class DagRunState(str, Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCESS = "success"
+    FAILED = "failed"
+
+
+class TaskInstanceState(str, Enum):
+    SCHEDULED = "scheduled"
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCESS = "success"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+    UP_FOR_RETRY = "up_for_retry"
+    UPSTREAM_FAILED = "upstream_failed"
+    REMOVED = "removed"
+
+
+class State:
+    finished = frozenset(
+        [
+            TaskInstanceState.SUCCESS,
+            TaskInstanceState.FAILED,
+            TaskInstanceState.SKIPPED,
+            TaskInstanceState.UPSTREAM_FAILED,
+            TaskInstanceState.REMOVED,
+        ]
+    )
+"""
+FAKE_SESSION = """
+import contextlib
+
+
+@contextlib.contextmanager
+def create_session():
+    yield "session"
+"""
+FAKE_DAGRUN = """
+import json
+import os
+
+from airflow.utils.state import TaskInstanceState
+
+
+def written(*values):
+    with open(os.environ["FAKE_STATES"], "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(values) + "\\n")
+
+
+class Instance:
+    def __init__(self, run_id, task_id, state):
+        self.run_id, self.task_id = run_id, task_id
+        self.state = None if state is None else TaskInstanceState(state)
+
+    def set_state(self, state, *, session):
+        assert session == "session"
+        written("task", self.run_id, self.task_id, state.value)
+
+
+class DagRun:
+    def __init__(self, run_id, tasks):
+        self.run_id, self.tasks = run_id, tasks
+
+    @classmethod
+    def find(cls, dag_id, state, session):
+        assert session == "session"
+        runs = json.loads(os.environ.get("FAKE_RUNS") or "{}")
+        return [
+            cls(run_id, tasks)
+            for run_id, (run_state, tasks) in runs.items()
+            if dag_id == "agoranomos_demo_transform" and run_state == state.value
+        ]
+
+    def get_task_instances(self, session):
+        assert session == "session"
+        return [Instance(self.run_id, task, state) for task, state in self.tasks.items()]
+
+    def set_state(self, state):
+        written("run", self.run_id, state.value)
 """
 # Stands in for pendulum: now("UTC").subtract(days=n).to_iso8601_string().
 FAKE_PENDULUM = """
@@ -118,12 +211,20 @@ def init_command() -> str:
     return "\n".join(code).strip() + "\n"
 
 
-def run_init(tmp_path: Path, fail: str = "") -> tuple[subprocess.CompletedProcess[str], list]:
+def run_init(
+    tmp_path: Path, fail: str = "", unpaused: str = "", runs: dict | None = None
+) -> tuple[subprocess.CompletedProcess[str], list]:
     """Run the command of airflow-init against the stand-ins: the process and the command lines that
-    it gave Airflow, in order."""
+    it gave Airflow, in order. unpaused names a DAG that Airflow has unpaused, and runs gives the
+    runs of agoranomos_demo_transform, as FAKE_RUNS takes them."""
     files = {
         "airflow/__init__.py": "",
         "airflow/__main__.py": FAKE_MAIN,
+        "airflow/models/__init__.py": "",
+        "airflow/models/dagrun.py": FAKE_DAGRUN,
+        "airflow/utils/__init__.py": "",
+        "airflow/utils/session.py": FAKE_SESSION,
+        "airflow/utils/state.py": FAKE_STATE,
         "airflow/providers/__init__.py": "",
         "airflow/providers/fab/__init__.py": "",
         "airflow/providers/fab/auth_manager/__init__.py": "",
@@ -147,6 +248,9 @@ def run_init(tmp_path: Path, fail: str = "") -> tuple[subprocess.CompletedProces
             "AIRFLOW_AI_PASSWORD": "made-up-password",
             "FAKE_RECORD": str(record),
             "FAKE_FAIL": fail,
+            "FAKE_UNPAUSED": unpaused,
+            "FAKE_RUNS": json.dumps(runs or {}),
+            "FAKE_STATES": str(tmp_path / "states.jsonl"),
         },
         capture_output=True,
         text=True,
@@ -164,6 +268,9 @@ def test_airflow_init_cleans_its_database_last_in_one_call(tmp_path):
     result, calls = run_init(tmp_path)
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""
+    # A stack that has no unpaused DAG of the transform of the releases before v0.7.0 hears nothing
+    # of it.
+    assert "agoranomos_demo_transform" not in result.stdout
     # After the setup of the database, the admin, the pools and the user ai: the pools of dbt, of
     # the loads of the demo, and of those of Google Ads, Meta and TikTok (ADR-0051).
     assert [call[:2] for call in calls] == [
@@ -174,6 +281,7 @@ def test_airflow_init_cleans_its_database_last_in_one_call(tmp_path):
         ["pools", "set"],
         ["pools", "set"],
         ["pools", "set"],
+        ["dags", "pause"],
         ["db", "clean"],
     ]
     call = calls[-1]
@@ -189,6 +297,60 @@ def test_airflow_init_cleans_its_database_last_in_one_call(tmp_path):
     assert "--dag-ids" not in call
     limit = datetime.fromisoformat(option(call, "--clean-before-timestamp"))
     assert abs(limit - (datetime.now(UTC) - timedelta(days=90))) < timedelta(minutes=1)
+
+
+def test_airflow_init_pauses_the_transform_of_the_releases_before_v0_7(tmp_path):
+    # The DAG agoranomos_demo_transform, which agoranomos_transform replaces from v0.7.0, is paused
+    # before the scheduler starts, by its ID alone, and the job says so once.
+    result, calls = run_init(tmp_path, unpaused="agoranomos_demo_transform")
+    assert result.returncode == 0, result.stderr
+    [call] = [call for call in calls if call[:2] == ["dags", "pause"]]
+    assert call == ["dags", "pause", "agoranomos_demo_transform", "--output", "json"]
+    said = [line for line in result.stdout.splitlines() if "agoranomos_demo_transform" in line]
+    assert said == [
+        "Paused the DAG agoranomos_demo_transform, which agoranomos_transform replaces from v0.7.0"
+    ]
+
+
+def test_airflow_init_ends_the_runs_of_the_earlier_transform_that_the_update_cut_off(tmp_path):
+    # A run of agoranomos_demo_transform that the update cut off would stay queued or running for
+    # good: it ends failed, its tasks that had started fail, those that had not are skipped, and
+    # those that had ended keep their state. A run that had ended is not touched.
+    runs = {
+        "asset_triggered__1": [
+            "running",
+            {"load_settings": "success", "pin": "running", "elementary": "scheduled", "dbt": None},
+        ],
+        "manual__2": ["queued", {"load_settings": None}],
+        "asset_triggered__0": ["success", {"load_settings": "success"}],
+    }
+    result, _ = run_init(tmp_path, runs=runs)
+    assert result.returncode == 0, result.stderr
+    states = [
+        json.loads(line)
+        for line in (tmp_path / "states.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert sorted(states) == [
+        ["run", "asset_triggered__1", "failed"],
+        ["run", "manual__2", "failed"],
+        ["task", "asset_triggered__1", "dbt", "skipped"],
+        ["task", "asset_triggered__1", "elementary", "skipped"],
+        ["task", "asset_triggered__1", "pin", "failed"],
+        ["task", "manual__2", "load_settings", "skipped"],
+    ]
+    said = [line for line in result.stdout.splitlines() if line.startswith("Marked the run")]
+    assert sorted(said) == [
+        f"Marked the run {run_id} of the DAG agoranomos_demo_transform failed: "
+        "the update cut it off"
+        for run_id in ("asset_triggered__1", "manual__2")
+    ]
+
+
+def test_airflow_init_changes_no_state_without_a_run_of_the_earlier_transform(tmp_path):
+    result, _ = run_init(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "states.jsonl").exists()
+    assert "Marked the run" not in result.stdout
 
 
 @pytest.mark.parametrize(

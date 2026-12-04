@@ -39,7 +39,7 @@ pytestmark = [
     pytest.mark.transform,
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 ASSETS = 5
 META, TIKTOK = "900000000000011", "7900000000000000011"
 ACCOUNTS = {"meta_ads": META, "tiktok_ads": TIKTOK}

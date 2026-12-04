@@ -21,7 +21,7 @@ from stack_helpers import (
 SELFCHECK = "agoranomos_selfcheck"
 # The other DAGs of the base bundle: the history of the demo, the transform and the daily load.
 DEMO_HISTORY = "agoranomos_demo_history"
-DEMO_TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 DEMO_DAILY = "agoranomos_demo_daily"
 # The short cycle of the current day of the demo (ADR-0051).
 DEMO_INTRADAY = "agoranomos_demo_intraday"
@@ -394,7 +394,7 @@ def test_the_dag_processor_reports_no_import_error(airflow_url, token):
     for dag_id in (
         SELFCHECK,
         DEMO_HISTORY,
-        DEMO_TRANSFORM,
+        TRANSFORM,
         DEMO_DAILY,
         DEMO_INTRADAY,
         ECB_DAILY,
@@ -446,6 +446,19 @@ def test_the_loads_of_the_real_sources_stay_paused(airflow_url, token, dag_id):
     status, body = api(airflow_url, token, "GET", f"/api/v2/dags/{dag_id}")
     assert status == 200, body
     assert body["is_paused"] is True
+
+
+def test_the_transform_runs_unpaused_under_its_name_of_every_deployment(airflow_url, token):
+    # The transform asks no one outside the stack, so it starts unpaused, with and without the
+    # demo, and waits for a load; the stack tests that pause it unpause it again. Its name of the
+    # releases before v0.7.0 is unknown to a stack that started with v0.7.0 or later.
+    wait_for_dag(airflow_url, token, TRANSFORM)
+    status, body = api(airflow_url, token, "GET", f"/api/v2/dags/{TRANSFORM}")
+    assert status == 200, body
+    assert body["is_paused"] is False
+    assert [tag["name"] for tag in body["tags"]] == ["agoranomos"], body["tags"]
+    status, _ = api(airflow_url, token, "GET", "/api/v2/dags/agoranomos_demo_transform")
+    assert status == 404, status
 
 
 @pytest.mark.parametrize(
@@ -537,7 +550,7 @@ def test_the_dag_processor_keeps_no_cache_of_cosmos_in_airflow_variables(airflow
     # arguments, in a Variable named cosmos_cache__<DAG>__<task group>, which the Op role may edit.
     # It saves it while it parses the DAG, before Airflow has the DAG, so the Variable would be
     # there once Airflow has it. Names are printed, never values.
-    wait_for_dag(airflow_url, token, DEMO_TRANSFORM)
+    wait_for_dag(airflow_url, token, TRANSFORM)
     names = variable_names(airflow_url, token, "cosmos_cache__")
     assert names == [], f"Cosmos keeps a cache in the Airflow Variables {names}"
 

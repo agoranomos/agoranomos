@@ -214,14 +214,14 @@ def test_the_airflow_server_reads_the_dags(airflow_server):
     assert {"list_dags", "get_task_logs", "trigger_dag"} <= tools
     failed, text = airflow_server.call("list_dags", {})
     assert not failed, text
-    assert "agoranomos_demo_transform" in text
+    assert "agoranomos_transform" in text
 
 
 @pytest.mark.parametrize(
     ("tool", "arguments"),
     [
-        ("trigger_dag", {"dag_id": "agoranomos_demo_transform"}),
-        ("pause_dag", {"dag_id": "agoranomos_demo_transform"}),
+        ("trigger_dag", {"dag_id": "agoranomos_transform"}),
+        ("pause_dag", {"dag_id": "agoranomos_transform"}),
     ],
 )
 def test_the_airflow_server_refuses_every_tool_that_writes(airflow_server, tool, arguments):
