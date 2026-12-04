@@ -17,7 +17,7 @@ Find the run and the task that failed, read why from its log, and propose a fix.
 - `agoranomos_maintenance` keeps the warehouse and the service data in shape every day at 04:23 UTC, one task at a time; a failed task leaves the run failed, and the run of the next day does the work again ([The daily maintenance](../../../docs/how-to/watch-the-pipeline.md#the-daily-maintenance)).
 - `agoranomos_selfcheck` only checks that the scheduler and the executor work.
 - The DAGs of the bundle `extensions` are the deployment's own, in `extensions/dags/`.
-- `agoranomos_watcher` checks every 15 minutes the accounts in quarantine and the late accounts, the age of the rates, the backups and the disk, and sends an alert of what changes; the plugin `agoranomos_alerts` of the scheduler sends one for each failed run. An alert names a code, a DAG or an account, and a time, and the lines that it can hold are in [Get alerts](../../../docs/how-to/watch-the-pipeline.md#get-alerts): start from the DAG or the account that it names. It holds no address of its channel, and you never ask for one.
+- `agoranomos_watcher` checks every 15 minutes the accounts in quarantine and the late accounts, the age of the rates, the short cycles of the current day that stopped, the backups and the disk, and sends an alert of what changes; the plugin `agoranomos_alerts` of the scheduler sends one for each failed run. An alert names a code, a DAG or an account, and a time, and the lines that it can hold are in [Get alerts](../../../docs/how-to/watch-the-pipeline.md#get-alerts): start from the DAG or the account that it names. It holds no address of its channel, and you never ask for one.
 
 The docstring at the top of each file of `airflow/dags/` says what its DAG does.
 

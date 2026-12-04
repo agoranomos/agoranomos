@@ -14,11 +14,12 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from agoranomos_pipelines import watcher
+from agoranomos_pipelines import intraday, watcher
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "airflow" / "plugins" / "agoranomos_alerts.py"
-DAG_FILE = ROOT / "airflow" / "dags" / "agoranomos_watcher.py"
+DAGS = ROOT / "airflow" / "dags"
+DAG_FILE = DAGS / "agoranomos_watcher.py"
 MACRO = ROOT / "dbt" / "macros" / "quarantine.sql"
 OPS_MODELS = ROOT / "dbt" / "models" / "ops" / "_ops__models.yml"
 NOW = datetime(2026, 11, 7, 9, 34, 5, tzinfo=UTC)
@@ -245,6 +246,194 @@ def test_the_sources_with_a_late_account_are_those_of_the_late_check():
     assert watcher.late_sources(rows, NOW) == {"bank_of_italy"}
 
 
+def test_the_short_cycles_are_the_dags_of_the_current_day_and_what_they_wait_for():
+    # Each DAG of a short cycle of the base package (ADR-0051), the raw schema that it loads, and
+    # the DAG whose queued or running runs its task due waits for.
+    files = {path.stem for path in DAGS.glob("agoranomos_*_intraday.py")}
+    assert {cycle for cycle, _ in watcher.SHORT_CYCLES.values()} == files
+    for source, (cycle, waits_for) in watcher.SHORT_CYCLES.items():
+        text = (DAGS / f"{cycle}.py").read_text(encoding="utf-8")
+        assert f'dag_id="{cycle}"' in text
+        assert f"raw_{source}" in text, cycle
+        [(name, waited)] = re.findall(r'^(DAILY|HISTORY) = "(\w+)"$', text, re.M)
+        assert waited == waits_for, cycle
+        assert f'get_dr_count(dag_id={name}, states=["queued", "running"])' in text, cycle
+
+
+UTC_THREE = intraday.backup_minutes("03:00", "UTC")
+BERLIN_THREE = intraday.backup_minutes("03:00", "Europe/Berlin")
+
+
+@pytest.mark.parametrize(
+    ("hours", "backup", "limit"),
+    [
+        # From 01:27 every 3 hours: twice 3 hours and an hour for a run to end.
+        (3, UTC_THREE, timedelta(hours=7)),
+        # 03:00 in Berlin is 01:00 or 02:00 UTC: 00:27 is left out, so one gap is 6 hours.
+        (3, BERLIN_THREE, timedelta(hours=13)),
+        # Every hour but 02:27 and 03:27: the gap from 01:27 to 04:27.
+        (1, UTC_THREE, timedelta(hours=7)),
+        (6, UTC_THREE, timedelta(hours=13)),
+        (24, UTC_THREE, timedelta(hours=49)),
+        (0, UTC_THREE, None),
+    ],
+)
+def test_a_short_cycle_may_miss_one_run_of_the_longest_gap(hours, backup, limit):
+    assert watcher.intraday_limit(hours, backup) == limit
+
+
+class Airflow:
+    """A stand-in of what the watcher asks Airflow: the DAGs that are paused and those with a run
+    queued or running, and each question that it was asked."""
+
+    def __init__(self, paused=(), busy=()):
+        self.paused = set(paused)
+        self.busy = set(busy)
+        self.asked: list[tuple[str, str]] = []
+
+    def is_paused(self, dag_id):
+        self.asked.append(("paused", dag_id))
+        return dag_id in self.paused
+
+    def is_busy(self, dag_id):
+        self.asked.append(("busy", dag_id))
+        return dag_id in self.busy
+
+
+def test_a_short_cycle_is_off_while_paused_and_held_while_its_daily_load_runs():
+    airflow = Airflow(paused={"agoranomos_meta_ads_intraday"}, busy={"agoranomos_google_ads_daily"})
+    states = watcher.cycle_states(airflow)
+    assert states == {
+        "demo_search": watcher.ON,
+        "google_ads": watcher.HELD,
+        "meta_ads": watcher.OFF,
+        "tiktok_ads": watcher.ON,
+    }
+    # Both questions for every cycle, so that a stack whose cycles are paused asks both too.
+    assert len(airflow.asked) == 8
+
+
+def test_the_task_asks_airflow_through_its_task_instance():
+    class TaskInstance:
+        def get_dag(self, dag_id):
+            return types.SimpleNamespace(dag_id=dag_id, is_paused=dag_id.endswith("_intraday"))
+
+        def get_dr_count(self, dag_id, states):
+            assert states == ["queued", "running"]
+            return 2 if dag_id == "agoranomos_google_ads_daily" else 0
+
+    airflow = watcher.TaskAirflow(TaskInstance())
+    assert airflow.is_paused("agoranomos_google_ads_intraday") is True
+    assert airflow.is_busy("agoranomos_google_ads_daily") is True
+    assert airflow.is_busy("agoranomos_meta_ads_daily") is False
+
+
+LIMIT = timedelta(hours=7)
+
+
+def loads(platform="google_ads", whole=NOW - DAY, last=NOW - timedelta(hours=8), listed=True):
+    """A row of ops.ops_loads as INTRADAY_SQL reads it."""
+    return (platform, "1234567890", whole, last, listed)
+
+
+def test_the_check_of_the_short_cycles_reads_the_accounts_of_their_sources():
+    # The query runs as it is on a stand-in of ops.ops_loads in SQLite: the accounts of the sources
+    # of the short cycles, with or without a load of the kind intraday and in the settings or not,
+    # and not a source of the rates.
+    db = sqlite3.connect(":memory:")
+    db.execute("ATTACH DATABASE ':memory:' AS ops")
+    db.execute(
+        "CREATE TABLE ops.ops_loads (platform, account_id, last_loaded_at, last_intraday_at,"
+        " is_in_settings)"
+    )
+    db.executemany(
+        "INSERT INTO ops.ops_loads VALUES (?, ?, '2026-11-07 10:40', ?, ?)",
+        [
+            ("google_ads", "1234567890", "2026-11-07 07:30", 1),
+            ("google_ads", "1234567891", "2026-11-01 07:30", 0),
+            ("meta_ads", "1234567892", None, 1),
+            ("ecb", "EUR", None, None),
+        ],
+    )
+    rows = db.execute(watcher.INTRADAY_SQL).fetchall()
+    assert [row[:2] for row in rows] == [
+        ("google_ads", "1234567890"),
+        ("google_ads", "1234567891"),
+        ("meta_ads", "1234567892"),
+    ]
+    [listed] = re.findall(r"WHERE platform IN \((.*)\)", watcher.INTRADAY_SQL)
+    assert set(re.findall(r"'(\w+)'", listed)) == set(watcher.SHORT_CYCLES)
+
+
+def test_an_account_of_a_cycle_that_is_on_with_no_load_for_the_limit_is_a_problem():
+    on = {"google_ads": watcher.ON}
+    [problem] = watcher.intraday_problems([loads()], on, [], LIMIT, NOW)
+    assert (problem.kind, problem.subject, problem.reason) == (
+        "intraday",
+        "google_ads 1234567890",
+        "intraday_stopped",
+    )
+    assert problem.detail == "last load of the current day 2026-11-07 01:34 UTC"
+    # One run missed is no problem.
+    recent = loads(last=NOW - timedelta(hours=6))
+    assert watcher.intraday_problems([recent], on, [], LIMIT, NOW) == []
+    # A whole load that ended since, as a daily load that held the pool for hours, counts.
+    after_a_daily_load = loads(whole=NOW - timedelta(hours=2))
+    assert watcher.intraday_problems([after_a_daily_load], on, [], LIMIT, NOW) == []
+    # An account that the settings no longer name, and one with no load of the kind intraday.
+    unlisted, never = loads(listed=False), loads(last=None)
+    assert watcher.intraday_problems([unlisted, never], on, [], LIMIT, NOW) == []
+
+
+def test_a_cycle_that_is_paused_or_unknown_is_no_problem_and_one_that_is_held_keeps_its_rows():
+    old = [loads(), loads("meta_ads"), loads("a_source_of_a_deployment")]
+    states = {"google_ads": watcher.OFF, "meta_ads": watcher.HELD}
+    held = [
+        watcher.Row("intraday", "meta_ads 1234567890", "intraday_stopped", NOW - DAY, NOW, None),
+        # A problem that went away, whose message has not gone out, stays gone.
+        watcher.Row("intraday", "meta_ads 1234567891", "intraday_stopped", NOW - DAY, NOW, NOW),
+        watcher.Row("intraday", "google_ads 1234567890", "intraday_stopped", NOW - DAY, NOW, None),
+    ]
+    found = watcher.intraday_problems(old, states, held, LIMIT, NOW)
+    assert [(p.subject, p.since) for p in found] == [("meta_ads 1234567890", NOW - DAY)]
+
+
+def open_row(subject="google_ads 1234567890"):
+    # Named two days ago, when the last load of the cycle was a day older.
+    return watcher.Row("intraday", subject, "intraday_stopped", NOW - 2 * DAY, NOW - DAY, None)
+
+
+@pytest.mark.parametrize(
+    ("rows", "states", "stays"),
+    [
+        # The maintenance deleted the last load of the kind intraday from the journal after 14
+        # days, and the cycle is still on: the problem stays, with no false recovery.
+        ([loads(last=None)], {"google_ads": watcher.ON}, True),
+        # Every account of the source dropped out of ops.ops_loads: the state of its cycle still
+        # counts, as Airflow is asked for every cycle.
+        ([], {"google_ads": watcher.ON}, True),
+        # The cycle stays stopped while the daily loads go on: a whole load after the problem
+        # began does not make it go.
+        (
+            [loads(whole=NOW - timedelta(hours=2), last=NOW - 3 * DAY)],
+            {"google_ads": watcher.ON},
+            True,
+        ),
+        # The cycle is paused, or the account left the settings: the problem goes.
+        ([loads(last=None)], {"google_ads": watcher.OFF}, False),
+        ([loads(last=None, listed=False)], {"google_ads": watcher.ON}, False),
+        # A load of the current day came again.
+        ([loads(last=NOW - timedelta(hours=1))], {"google_ads": watcher.ON}, False),
+    ],
+)
+def test_an_open_problem_of_a_cycle_goes_only_with_a_load_a_pause_or_the_settings(
+    rows, states, stays
+):
+    held = open_row()
+    found = watcher.intraday_problems(rows, states, [held], LIMIT, NOW)
+    assert [(p.key, p.since) for p in found] == ([(held.key, held.since)] if stays else [])
+
+
 def status(**fields):
     base = {
         "format": 1,
@@ -306,7 +495,7 @@ def row(item, notified_at=None, recovered_at=None):
     return watcher.Row(item.kind, item.subject, item.reason, item.since, notified_at, recovered_at)
 
 
-ALL = {"quarantine", "late", "rates", "backup", "disk"}
+ALL = {"quarantine", "late", "rates", "intraday", "backup", "disk"}
 
 
 def test_a_new_problem_gets_a_row_and_a_message():
@@ -420,9 +609,15 @@ class Warehouse:
     """A stand-in of the warehouse, as the watcher reads and writes it through psycopg2: the
     relations that exist, the rows of the two checks, and ops.alert_state as a dict."""
 
-    def __init__(self, quarantine=(), late=(), rates=(), relations=None):
+    def __init__(self, quarantine=(), late=(), rates=(), loads=(), relations=None):
         self.relations = (
-            {"ops.ops_quarantine", "core.loads", "core.dim_account", "ops.ops_rates"}
+            {
+                "ops.ops_quarantine",
+                "core.loads",
+                "core.dim_account",
+                "ops.ops_rates",
+                "ops.ops_loads",
+            }
             if relations is None
             else relations
         )
@@ -430,6 +625,7 @@ class Warehouse:
         self.late = list(late)
         self.rates = list(rates)
         self.kind_comment = None
+        self.loads = list(loads)
         self.state: dict[tuple[str, str, str], list] = {}
         self.statements: list[str] = []
         self.kwargs: dict[str, object] = {}
@@ -489,6 +685,8 @@ class Cursor:
             self.result = w.late
         elif sql == watcher.RATES_SQL:
             self.result = w.rates
+        elif sql == watcher.INTRADAY_SQL:
+            self.result = w.loads
         elif sql.startswith("SELECT kind, subject"):
             self.result = [tuple(key) + tuple(value) for key, value in w.state.items()]
         elif sql.startswith("INSERT"):
@@ -524,7 +722,7 @@ def ample_disk(monkeypatch):
     monkeypatch.setattr(watcher.shutil, "disk_usage", lambda path: disk)
 
 
-def run(warehouse, tmp_path, outcome=True, sent=None):
+def run(warehouse, tmp_path, outcome=True, sent=None, airflow=None):
     def sender(title, body, kind):
         if sent is not None:
             sent.append((title, body, kind))
@@ -535,7 +733,16 @@ def run(warehouse, tmp_path, outcome=True, sent=None):
         sender=sender,
         logs=str(tmp_path),
         backup_status=tmp_path / "status.json",
+        airflow=airflow,
     )
+
+
+@pytest.fixture
+def every_three_hours(monkeypatch):
+    # The defaults of compose.yaml: every 3 hours from 01:27, and the backup at 03:00 UTC.
+    monkeypatch.setenv("AGORANOMOS_INTRADAY_HOURS", "3")
+    monkeypatch.setenv("BACKUP_TIME", "03:00")
+    monkeypatch.setenv("BACKUP_TZ", "UTC")
 
 
 def test_a_run_creates_its_table_as_transformer_and_names_a_new_problem_once(credentials, tmp_path):
@@ -610,6 +817,67 @@ def test_a_late_rate_whose_source_loads_is_named_and_one_whose_loads_stopped_is_
     assert ("rates", "bank_of_italy", "rate_late") in warehouse.state
 
 
+def test_a_short_cycle_that_stops_is_named_kept_while_held_and_gone_once_paused(
+    credentials, tmp_path, every_three_hours
+):
+    warehouse = Warehouse(loads=[loads("demo_search")])
+    sent = []
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow())
+    [(title, body, _)] = sent
+    assert title == "agoranomos: 1 new problem"
+    assert (
+        "- intraday_stopped, demo_search 1234567890, since 2026-11-07 09:34 UTC (last load of the "
+        "current day 2026-11-07 01:34 UTC)" in body
+    )
+    # The history of the demo runs: the cycle skips on purpose, and the row stays as it was.
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow(busy={"agoranomos_demo_history"}))
+    assert len(sent) == 1
+    assert ("intraday", "demo_search 1234567890", "intraday_stopped") in warehouse.state
+    # A person pauses the cycle: the problem is gone.
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow(paused={"agoranomos_demo_intraday"}))
+    assert sent[-1][0] == "agoranomos: 1 problem gone"
+    assert warehouse.state == {}
+
+
+def test_a_cycle_that_stays_stopped_past_the_journal_sends_no_recovery(
+    credentials, tmp_path, every_three_hours
+):
+    # The problem was named; 14 days later the maintenance deleted the last load of the kind
+    # intraday of the account from the journal, and the cycle is still on: no message.
+    warehouse = Warehouse(loads=[loads("demo_search")])
+    sent = []
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow())
+    warehouse.loads = [loads("demo_search", last=None)]
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow())
+    assert len(sent) == 1
+    assert ("intraday", "demo_search 1234567890", "intraday_stopped") in warehouse.state
+    # The account leaves the settings: the problem is gone.
+    warehouse.loads = [loads("demo_search", last=None, listed=False)]
+    run(warehouse, tmp_path, sent=sent, airflow=Airflow())
+    assert sent[-1][0] == "agoranomos: 1 problem gone"
+
+
+def test_without_airflow_or_a_period_the_short_cycles_are_not_checked(
+    credentials, tmp_path, every_three_hours, monkeypatch
+):
+    held = ("intraday", "demo_search 1234567890", "intraday_stopped")
+    warehouse = Warehouse(loads=[loads("demo_search")])
+    warehouse.state[held] = [NOW - DAY, NOW - DAY, None]
+    sent = []
+    # Without airflow the check does not run, and its rows stay.
+    run(warehouse, tmp_path, sent=sent)
+    assert held in warehouse.state
+    assert watcher.INTRADAY_SQL not in warehouse.statements
+    # With AGORANOMOS_INTRADAY_HOURS=0 there is no cycle to check, and the problem is gone;
+    # Airflow is still asked for every cycle, as on the stacks of CI, which run with 0.
+    monkeypatch.setenv("AGORANOMOS_INTRADAY_HOURS", "0")
+    airflow = Airflow()
+    run(warehouse, tmp_path, sent=sent, airflow=airflow)
+    assert len(airflow.asked) == 2 * len(watcher.SHORT_CYCLES)
+    assert watcher.INTRADAY_SQL not in warehouse.statements
+    assert sent[-1][0] == "agoranomos: 1 problem gone"
+
+
 def test_a_message_that_does_not_go_out_is_sent_again_by_the_next_run(credentials, tmp_path):
     warehouse = Warehouse(quarantine=[("demo_search", "4170000012", "spend_fall", None)])
     sent = []
@@ -676,6 +944,8 @@ def test_the_dag_runs_every_15_minutes_by_itself_and_masks_its_secrets():
     calls = [ast.unparse(node) for node in ast.walk(tree)]
     assert "agoranomos_alerts.mask_addresses()" in calls
     assert "mask_secret(maintenance.transformer_credentials()['password'])" in calls
+    # The task asks Airflow about the DAGs of the short cycles through its task instance.
+    assert "watcher.watch(airflow=watcher.TaskAirflow(get_current_context()['ti']))" in calls
     # The DAG processor parses the file often: the plugin, Apprise and psycopg2 load in the task.
     top = [
         alias.name if isinstance(node, ast.Import) else node.module

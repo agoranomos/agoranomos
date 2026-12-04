@@ -1,9 +1,9 @@
 """The alerts through Apprise on a running stack (ADR-0045): the listener of the plugin
 agoranomos_alerts in the scheduler sends one for a run of a DAG whose task the kernel killed, and
 the DAG agoranomos_watcher one for an account in quarantine and another when it is back, in both
-variants of Airflow; the view of the rates gives the check of the rates a late source in use and
-days without a rate; the backup service publishes the status of the backups that the watcher reads;
-and no log holds an address.
+variants of Airflow, and asks Airflow about every short cycle; the view of the rates gives the
+check of the rates a late source in use and days without a rate; the backup service publishes
+the status of the backups that the watcher reads; and no log holds an address.
 
 The tests need AGORANOMOS_ALERT_URLS in .env set to one local address of the JSON service of
 Apprise, json://127.0.0.1:<port>/<path>, as the Stack workflow sets it, and skip otherwise. They
@@ -25,6 +25,7 @@ The assertions print codes, IDs, titles and the lines of the messages, never an 
 """
 
 import json
+import re
 import secrets
 import time
 
@@ -40,7 +41,7 @@ from airflow_api import (
     wait_for_dag,
     wait_for_run,
 )
-from services import LONG_RUNNING, OPS
+from services import DEMO, LONG_RUNNING, OPS
 from stack_helpers import (
     REPO_ROOT,
     Secret,
@@ -296,6 +297,32 @@ def test_the_check_of_the_rates_finds_a_late_rate_in_use_and_days_without_a_rate
     assert {days for *_, days in rows} != {"0"}, rows
     # Rolled back: the rates are as they were.
     assert warehouse_output(env, "SELECT bool_or(is_late) FROM ops.ops_rates") in ("f", ""), rows
+
+
+def test_the_watcher_asks_airflow_about_every_short_cycle(env, airflow_url, token):
+    # Each run of the watcher asks Airflow, through the task instance of its run, whether the DAG
+    # of each short cycle is paused and whether the DAG that it waits for has a run queued or
+    # running, with any AGORANOMOS_INTRADAY_HOURS, the 0 of the Stack workflow too (ADR-0051), and
+    # logs their states: an Airflow whose API of the execution of tasks changed fails the run. The
+    # tests keep the cycle of the demo paused (conftest.py), and the others start paused, so no
+    # problem of a short cycle is open.
+    wait_for_dag(airflow_url, token, WATCHER)
+    run = watch(airflow_url, token)
+    [instance] = task_instances(airflow_url, token, run)
+    log = "\n".join(task_log(airflow_url, token, instance))
+    [line] = re.findall(r"The short cycles: ([a-z_ ,]+)", log)
+    states = dict(item.split(" ") for item in line.split(", "))
+    assert set(states) == set(watcher.SHORT_CYCLES), line
+    assert set(states.values()) <= {watcher.ON, watcher.OFF, watcher.HELD}, line
+    if DEMO:
+        assert states["demo_search"] == watcher.OFF, line
+    if warehouse_output(env, "SELECT to_regclass('ops.ops_loads') IS NOT NULL") == "t":
+        # The query of the check, as transformer, on the view that the transform built.
+        warehouse_output(env, watcher.INTRADAY_SQL, "transformer")
+    held = warehouse_output(
+        env, "SELECT count(*) FROM ops.alert_state WHERE kind = 'intraday'", "transformer"
+    )
+    assert held == "0"
 
 
 def test_no_log_of_the_scheduler_holds_an_address(env, killed_run):
