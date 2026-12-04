@@ -30,19 +30,19 @@ OPS_KEY = "ops"
 OPS_NAME = "Ops"
 OPS_DESCRIPTION = (
     "The pipeline of agoranomos itself: the accounts in quarantine, the loads of each account, the "
-    "runs of the transform with their models and tests, the size of the warehouse, the disk, the "
-    "maintenance of the core, the history of each account, and how much the platforms change "
-    "recent days."
+    "age of the rates, the runs of the transform with their models and tests, the size of the "
+    "warehouse, the disk, the maintenance of the core, the history of each account, and how much "
+    "the platforms change recent days."
 )
 PIPELINE = "pipeline"
 PIPELINE_NAME = "Pipeline health"
 PIPELINE_DESCRIPTION = (
     "The state of the pipeline: which accounts the last run of the transform kept out of the core "
-    "and why, when each account was last loaded, how the last runs of the transform went, which "
-    "models failed and which tests warned or failed, the largest tables of the warehouse, the free "
-    "disk, what the daily maintenance did, how the core compares with the totals of the platforms, "
-    "how far back the loads of each account reach, and up to which age the platforms still change "
-    "the numbers of a day."
+    "and why, when each account was last loaded, how old the rates are, how the last runs of the "
+    "transform went, which models failed and which tests warned or failed, the largest tables of "
+    "the warehouse, the free disk, what the daily maintenance did, how the core compares with the "
+    "totals of the platforms, how far back the loads of each account reach, and up to which age "
+    "the platforms still change the numbers of a day."
 )
 
 # The types that Metabase 0.64.1 gives the columns of the answers, and the semantic types that it
@@ -68,6 +68,14 @@ COLUMN_TYPES = {
     "hours_since_load": NUMBER,
     "loads": COUNT,
     "is_in_settings": BOOLEAN,
+    "rate_source": TEXT,
+    "reporting_currency": TEXT,
+    "last_rate_date": ("type/Date", "date"),
+    "business_days_since_rate": INTEGER,
+    "is_late": BOOLEAN,
+    "is_in_use": BOOLEAN,
+    "first_day_without_rate": ("type/Date", "date"),
+    "days_without_rate": INTEGER,
     "started_at": MOMENT,
     "minutes": NUMBER,
     "node_name": TEXT,
@@ -120,6 +128,7 @@ SEMANTIC_TYPES = {
     "resource_type": "type/Category",
     "test_type": "type/Category",
     "status": "type/Category",
+    "rate_source": "type/Source",
 }
 # The titles of the columns: the views of ops have no display names in Metabase, whose metadata of
 # the code covers the marts only (metadata.py).
@@ -135,6 +144,14 @@ TITLES = {
     "hours_since_load": "Hours Since Load",
     "loads": "Loads",
     "is_in_settings": "In the Settings",
+    "rate_source": "Source",
+    "reporting_currency": "Into",
+    "last_rate_date": "Last Rate",
+    "business_days_since_rate": "Business Days Since",
+    "is_late": "Late",
+    "is_in_use": "In Use",
+    "first_day_without_rate": "First Day Without a Rate",
+    "days_without_rate": "Days Without a Rate",
     "started_at": "Started",
     "minutes": "Minutes",
     "node_name": "Node",
@@ -344,6 +361,38 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
         "layout": {"row": 8, "col": 0, "size_x": 24, "size_y": 9},
     },
     {
+        "key": "rates",
+        "name": "Age of the rates",
+        "description": (
+            "For each source of the rates into the reporting currency, the day of the last rate "
+            "that it published, as the core holds it, how many business days, Monday to Friday, "
+            "have passed since then, whether that is more than 3, and whether the core takes a "
+            "rate of it for the newest day of the rates; and the days of the facts without a rate "
+            "into the reporting currency, the first of them and how many, the same on every row. "
+            "A source that is not in use serves no currency of the accounts, and the age of its "
+            "last rate grows while its loads go on."
+        ),
+        "display": "table",
+        "columns": (
+            "rate_source",
+            "reporting_currency",
+            "last_rate_date",
+            "business_days_since_rate",
+            "is_late",
+            "is_in_use",
+            "first_day_without_rate",
+            "days_without_rate",
+        ),
+        "query": sql(
+            "SELECT rate_source, reporting_currency::text AS reporting_currency, last_rate_date,",
+            "    business_days_since_rate, is_late, is_in_use, first_day_without_rate,",
+            "    days_without_rate",
+            "FROM ops.ops_rates",
+            "ORDER BY is_in_use DESC NULLS LAST, rate_source",
+        ),
+        "layout": {"row": 17, "col": 0, "size_x": 24, "size_y": 4},
+    },
+    {
         "key": "run-durations",
         "name": "Duration of each run of the transform, last 30 days",
         "description": (
@@ -366,7 +415,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "GROUP BY airflow_run_id",
             "ORDER BY started_at",
         ),
-        "layout": {"row": 17, "col": 0, "size_x": 12, "size_y": 6},
+        "layout": {"row": 21, "col": 0, "size_x": 12, "size_y": 6},
     },
     {
         "key": "slowest-models",
@@ -387,7 +436,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "ORDER BY execution_seconds DESC",
             "LIMIT 10",
         ),
-        "layout": {"row": 17, "col": 12, "size_x": 12, "size_y": 6},
+        "layout": {"row": 21, "col": 12, "size_x": 12, "size_y": 6},
     },
     {
         "key": "failed-model-runs",
@@ -407,7 +456,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "ORDER BY started_at DESC",
             "LIMIT 100",
         ),
-        "layout": {"row": 23, "col": 0, "size_x": 24, "size_y": 5},
+        "layout": {"row": 27, "col": 0, "size_x": 24, "size_y": 5},
     },
     {
         "key": "problem-test-runs",
@@ -445,7 +494,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "ORDER BY last_run_at DESC",
             "LIMIT 100",
         ),
-        "layout": {"row": 28, "col": 0, "size_x": 24, "size_y": 6},
+        "layout": {"row": 32, "col": 0, "size_x": 24, "size_y": 6},
     },
     {
         "key": "largest-tables",
@@ -466,7 +515,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "ORDER BY total_bytes DESC",
             "LIMIT 20",
         ),
-        "layout": {"row": 34, "col": 0, "size_x": 24, "size_y": 6},
+        "layout": {"row": 38, "col": 0, "size_x": 24, "size_y": 6},
     },
     {
         "key": "free-disk",
@@ -483,7 +532,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "ORDER BY measured_at DESC",
             "LIMIT 1",
         ),
-        "layout": {"row": 40, "col": 0, "size_x": 6, "size_y": 3},
+        "layout": {"row": 44, "col": 0, "size_x": 6, "size_y": 3},
     },
     {
         "key": "disk",
@@ -516,7 +565,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "WHERE measured_at >= now() - interval '30 days'",
             "ORDER BY measured_at DESC",
         ),
-        "layout": {"row": 40, "col": 6, "size_x": 18, "size_y": 6},
+        "layout": {"row": 44, "col": 6, "size_x": 18, "size_y": 6},
     },
     {
         "key": "maintenance",
@@ -536,7 +585,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "ORDER BY finished_at DESC",
             "LIMIT 300",
         ),
-        "layout": {"row": 46, "col": 0, "size_x": 24, "size_y": 6},
+        "layout": {"row": 50, "col": 0, "size_x": 24, "size_y": 6},
     },
     {
         "key": "core-totals",
@@ -578,7 +627,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "WHERE checked_at = (SELECT max(checked_at) FROM ops.ops_core_totals)",
             "ORDER BY days_differing DESC, platform, account_id",
         ),
-        "layout": {"row": 52, "col": 0, "size_x": 24, "size_y": 5},
+        "layout": {"row": 56, "col": 0, "size_x": 24, "size_y": 5},
     },
     {
         "key": "history",
@@ -595,7 +644,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "FROM ops.ops_history",
             "ORDER BY platform, account_id",
         ),
-        "layout": {"row": 57, "col": 0, "size_x": 24, "size_y": 6},
+        "layout": {"row": 61, "col": 0, "size_x": 24, "size_y": 6},
     },
     {
         "key": "restatements",
@@ -627,7 +676,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
             "WHERE r.load_kind = 'window'",
             "ORDER BY r.age_days, series_name",
         ),
-        "layout": {"row": 63, "col": 0, "size_x": 24, "size_y": 7},
+        "layout": {"row": 67, "col": 0, "size_x": 24, "size_y": 7},
     },
 )
 
