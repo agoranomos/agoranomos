@@ -37,7 +37,7 @@ pytestmark = [
     pytest.mark.transform,
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 ASSETS = 5
 # The four advertisers of the test: one whose data is healthy, one whose totals are 10% above the
 # sum of its campaigns, which G0a holds out with a tolerance of 1% for TikTok, one whose deleted

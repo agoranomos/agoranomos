@@ -1,4 +1,4 @@
-"""What starts the transform, agoranomos_demo_transform (ADR-0039): an event of the asset of the
+"""What starts the transform, agoranomos_transform (ADR-0039): an event of the asset of the
 rates of the ECB, which a load of the rates makes, starts a run of it on its own, as the five assets
 of the demo do together.
 
@@ -33,7 +33,7 @@ pytestmark = [
     pytest.mark.transform,
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 # The asset of the rates of the ECB, as agoranomos_pipelines/assets.py declares it;
 # tests/unit/test_dag_files.py checks the line.
 RATES = "postgres://warehouse-db:5432/warehouse/raw_ecb/rates_daily"

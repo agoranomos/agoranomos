@@ -28,7 +28,7 @@
 {% macro pin_loads() %}
     {%- if env_var('DBT_JOB_RUN_ID', '') == '' -%}
         {{- exceptions.raise_compiler_error(
-            'pin_loads pins only in a run of the DAG agoranomos_demo_transform, which sets '
+            'pin_loads pins only in a run of the DAG agoranomos_transform, which sets '
             ~ 'DBT_JOB_RUN_ID: dbt by hand reads the loads that a run pinned'
         ) -}}
     {%- endif -%}

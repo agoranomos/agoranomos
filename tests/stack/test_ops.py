@@ -20,7 +20,7 @@ pytestmark = [
     pytest.mark.usefixtures("daily_load_paused"),
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 # The views of ops that metabase_reader may read, and a table of elementary that it may not.
 VIEWS = (
     "ops_loads",
@@ -69,7 +69,7 @@ def test_elementary_records_each_model_and_seed_of_a_run(env, airflow_url, token
     )
     # The demo leaves one day of one account out, which a warning test finds when the windows of
     # the run reach it: those of a history do, those of a daily load do not, as the core accepted
-    # the loads before it (test_demo_transform.py checks the warning).
+    # the loads before it (test_transform.py checks the warning).
     assert "pass" in tests.split(), tests
     assert set(tests.split()) <= {"pass", "warn"}, tests
 

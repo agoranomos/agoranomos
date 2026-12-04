@@ -22,7 +22,7 @@ from stack_helpers import active_variant, compose, psql, wait_for, warehouse_out
 
 pytestmark = pytest.mark.usefixtures("daily_load_paused")
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 DIMENSIONS = (
     "dim_client",
     "dim_date",
@@ -277,7 +277,7 @@ def test_the_views_of_the_dimensions_show_the_dimensions_of_the_core(env, built)
     # campaigns, ad groups, ads and clients, with the same names, statuses, types, days of
     # statistics and counts of names. An ad that its platform gives no name has none in the core
     # and its ID in the view. A client that has left the settings, as the one that
-    # test_demo_transform.py names for a run, keeps its row in the core and leaves the view, and no
+    # test_transform.py names for a run, keeps its row in the core and leaves the view, and no
     # account of the core is its any more.
     pairs = {
         "accounts": (

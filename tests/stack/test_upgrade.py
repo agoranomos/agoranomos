@@ -14,12 +14,15 @@ manifest names them, marts-init built the views of the marts from the seeds of t
 dropped the relations of the release that no model builds or reads, every card of the dashboards of
 the package answers, on the same tables and fields of Metabase, the metadata of the marts is
 applied, the raw tables of the demo are in the shape of the current code, no relation of the release
-stays that the current code neither builds nor reads, and the demo goes on, with a daily load and a
-run of the transform. AGORANOMOS_UPGRADE_FILE names the file in which the first step leaves what it
-found for the second. With AGORANOMOS_UPGRADE_SUMMARY, the second step appends to that file, such as
-the summary of a job of CI, the rows of the marts before and after, and the relations of the
-previous release that the upgrade left as they were. Without these variables the tests skip: they
-need a stack of the previous release, which no other run of the stack tests has.
+stays that the current code neither builds nor reads, the transform of a release before v0.7.0,
+agoranomos_demo_transform, stays stale and paused with its runs while agoranomos_transform takes its
+place unpaused, and the demo goes on, with a daily load and a run of the transform, and the Ops
+collection shows the runs of dbt of both DAGs. AGORANOMOS_UPGRADE_FILE names the file in which the
+first step leaves what it found for the second. With AGORANOMOS_UPGRADE_SUMMARY, the second step
+appends to that file, such as the summary of a job of CI, the rows of the marts before and after,
+and the relations of the previous release that the upgrade left as they were. Without these
+variables the tests skip: they need a stack of the previous release, which no other run of the stack
+tests has.
 
 The assertions print names, numbers, states and kinds of relations, never a secret.
 """
@@ -45,6 +48,7 @@ from airflow_api import (
     api,
     dag_runs,
     is_busy,
+    is_paused,
     pause,
     trigger,
     unpause,
@@ -82,7 +86,9 @@ BACKUPS = REPO_ROOT / (
     (read_env(ENV_FILE).get("AGORANOMOS_BACKUP_DIR") if ENV_FILE.exists() else None) or "./backups"
 )
 HISTORY = "agoranomos_demo_history"
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
+# The transform until v0.7.0, which Airflow keeps after the update, stale and paused, with its runs.
+EARLIER_TRANSFORM = "agoranomos_demo_transform"
 DAILY = "agoranomos_demo_daily"
 # The short cycle of the current day of the demo, which demo-init unpauses on a start that finds it
 # without a run, and whose asset starts a run of the transform on its own (ADR-0051).
@@ -260,6 +266,21 @@ def unanswered(metabase_url, session, board: dict[str, Any]) -> list[str]:
         line = (error.strip().splitlines() or [""])[0][:200]
         failed.append(f"{board['name']} / {dashcard['card']['name']}: {status} {state} {line}")
     return failed
+
+
+def moment(value: str) -> float:
+    """A time of the API of Airflow, in seconds."""
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
+def new_stack_started(airflow_url: str, token: str) -> float:
+    """When the scheduler of the stack of the checkout started, in seconds: the newest job of a
+    scheduler that Airflow records. Nothing restarts the scheduler after ./agoranomos up."""
+    path = "/api/v2/jobs?job_type=SchedulerJob&order_by=-start_date&limit=1"
+    status, body = api(airflow_url, token, "GET", path)
+    assert status == 200, body
+    [job] = body["jobs"]
+    return moment(job["start_date"])
 
 
 def started(run: dict[str, Any]) -> float:
@@ -684,6 +705,11 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
     history = [r for r in dag_runs(airflow_url, token, HISTORY, 50) if started(r) >= since]
     if any(f"{d}.{OLD_JOURNAL}" in old for d in DATASETS):
         assert history, "the upgrade did not run the history of the demo again"
+    else:
+        # A run of the transform of the release after its history counts, whatever its DAG.
+        assert history == [], "the upgrade ran the history of the demo again"
+    # The transform starts unpaused, as the release left its own: nothing here has unpaused it.
+    assert is_paused(airflow_url, token, TRANSFORM) is False
     intraday = []
     if api(airflow_url, token, "GET", f"/api/v2/dags/{INTRADAY}")[0] == 200:
         intraday = [r for r in dag_runs(airflow_url, token, INTRADAY, 50) if started(r) >= since]
@@ -694,6 +720,16 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
         message="the runs of the transform that the upgrade started did not end",
     )
     transforms = [r for r in dag_runs(airflow_url, token, TRANSFORM, 50) if started(r) >= since]
+    # The stack of the release reads the DAG files of the checkout until up replaces it, and the
+    # file of the transform defines no DAG on its image, so the stack of the checkout made every
+    # run of agoranomos_transform.
+    first = new_stack_started(airflow_url, token)
+    early = [
+        (r["dag_run_id"], r["state"])
+        for r in dag_runs(airflow_url, token, TRANSFORM, 50)
+        if moment(r["run_after"]) < first
+    ]
+    assert early == [], "the stack of the release made runs of the transform of the checkout"
     if history or intraday:
         assert transforms, "no run of the transform after the loads of the upgrade"
     states = [(r["dag_id"], r["dag_run_id"], r["state"]) for r in history + intraday + transforms]
@@ -725,3 +761,53 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
     assert run["state"] == "success", run["state"]
     later = [r for r in dag_runs(airflow_url, token, TRANSFORM, 50) if started(r) >= since]
     assert [r["dag_run_id"] for r in later if r["state"] != "success"] == []
+    # The Ops collection groups the runs of dbt by the run of Airflow and filters no DAG, so it
+    # shows those of the transform of the release beside those of the current one.
+    counts = warehouse_output(
+        env,
+        "SELECT concat_ws('|', airflow_dag_id, count(DISTINCT airflow_run_id)) "
+        "FROM ops.ops_transform_nodes WHERE airflow_dag_id IS NOT NULL "
+        "GROUP BY airflow_dag_id ORDER BY airflow_dag_id",
+    )
+    runs = dict(line.split("|") for line in counts.splitlines())
+    assert int(runs.get(TRANSFORM, "0")) >= 1, runs
+    if api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")[0] == 200:
+        assert int(runs.get(EARLIER_TRANSFORM, "0")) >= 1, runs
+
+
+@after_only
+def test_the_transform_of_the_release_stays_stale_and_paused_with_its_runs(airflow_url, token):
+    # The transform was agoranomos_demo_transform until v0.7.0. Its file is gone, so the DAG
+    # processor marks the DAG stale, which Airflow schedules no more and leaves out of the list of
+    # DAGs; airflow-init paused it before the scheduler started, and ended as failed a run of it
+    # that the update cut off. Its runs stay, none is queued or running, and the stack of the
+    # checkout made none. A release from v0.7.0 on has no such DAG.
+    status, _ = api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")
+    if status == 404:
+        pytest.skip(f"the release had no DAG {EARLIER_TRANSFORM}")
+    first = new_stack_started(airflow_url, token)
+
+    def earlier() -> dict[str, Any]:
+        status, body = api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")
+        assert status == 200, body
+        return body
+
+    wait_for(
+        lambda: earlier()["is_stale"],
+        300,
+        interval=5,
+        message=f"the DAG processor did not mark {EARLIER_TRANSFORM} stale",
+    )
+    assert earlier()["is_paused"] is True
+    runs = dag_runs(airflow_url, token, EARLIER_TRANSFORM, 50)
+    made = [r["dag_run_id"] for r in runs if moment(r["run_after"]) >= first]
+    assert made == []
+    waiting = [(r["dag_run_id"], r["state"]) for r in runs if r["state"] in ("queued", "running")]
+    assert waiting == []
+    assert [r for r in runs if r["state"] == "success"], "the runs of the release are gone"
+    # The list of DAGs, as the Airflow UI asks for it, names the new DAG and not the earlier one.
+    status, body = api(airflow_url, token, "GET", "/api/v2/dags?dag_id_pattern=transform&limit=100")
+    assert status == 200, body
+    listed = {dag["dag_id"] for dag in body["dags"]}
+    assert TRANSFORM in listed, sorted(listed)
+    assert EARLIER_TRANSFORM not in listed, sorted(listed)

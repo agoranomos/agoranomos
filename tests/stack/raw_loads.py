@@ -159,7 +159,7 @@ def columns_of(env: dict[str, str], table: str) -> str:
     )
 
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 
 
 def transform_keeping_raw(airflow_url: str, token: str, skipped: str = "accept") -> dict:

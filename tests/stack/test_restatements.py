@@ -21,7 +21,7 @@ came between the two runs, the daily load of the demo in between took the window
 later, and the conversions of many of its days, which mature for 90 days, changed: so the test
 takes the days nearest to the first and to the last that have such a row. The run accepts the
 loads, as a daily run does, and the core is as before; the journal keeps its rows, as it keeps every
-restatement. If the test is killed between the change and the run, run agoranomos_demo_transform by
+restatement. If the test is killed between the change and the run, run agoranomos_transform by
 hand: it reads the loads and writes the rows back.
 
 The assertions print platforms, ages, days, counts and sums, never a secret.
@@ -44,7 +44,7 @@ pytestmark = [
     pytest.mark.transform,
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 ASSETS = 5
 # The platforms of the test and the days of their usual windows (agoranomos_demo_daily.py).
 WINDOWS = {"demo_search": 90, "demo_social": 28}
