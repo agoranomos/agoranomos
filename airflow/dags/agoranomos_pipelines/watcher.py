@@ -29,25 +29,24 @@ the alerts that it sends of it through Apprise (ADR-0045):
   collection shows the rows of the view (metabase/ops.py);
 - intraday: each account of a short cycle of the current day that is on (ADR-0051) whose last load,
   of the kind intraday or whole, as ops.ops_loads gives them from the journals of the raw layer, is
-  older than intraday_limit: twice the longest gap between two runs of the cycle, at the hours
-  that intraday.run_hours gives for AGORANOMOS_INTRADAY_HOURS away from the daily backup, and an
-  hour for a run to end, so that one run that ends without a load, as one that waited longer than
-  the period, is no problem, and two in a row are (intraday_stopped). The late check leaves the
-  loads of the kind intraday out, so a short cycle that stops while the daily loads go on is seen
-  here alone. A cycle is on while its DAG is unpaused, and an account counts once it has a load of
-  the kind intraday in the journal and the settings of the model name it, as for the late check.
-  A whole load that ends counts as a load for a new problem, so that the cycle has its period
-  again after a daily load that held it. An open problem stays while its cycle is on and the
-  settings name the account, until a load of the kind intraday comes after the problem began:
-  whole loads do not make it go, nor does the maintenance when it deletes the last load of the
-  kind intraday of the account from the journal after 14 days. It goes when a load of the current
-  day comes again, when the cycle is paused or AGORANOMOS_INTRADAY_HOURS is 0, or when the account
-  leaves the settings. While the DAG whose runs the cycle waits for, the daily load or the history
-  of the demo, has a run queued or running, the cycle skips its runs on purpose, and the problems
-  of its accounts stay as they were. Each run asks
-  Airflow for the state of every cycle of SHORT_CYCLES, with any period, and logs it, so that a run
-  with no cycle on asks what a run with one on asks. The card Last load of each account of the Ops
-  collection shows the last load of the kind intraday of each account;
+  older than intraday_limit: twice the longest gap between two runs of the cycle, at the hours that
+  intraday.run_hours gives for AGORANOMOS_INTRADAY_HOURS away from the daily backup, and an hour for
+  a run to end, so that one run that ends without a load, as one that waited longer than the period,
+  is no problem, and two in a row are (intraday_stopped). The late check leaves the loads of the
+  kind intraday out, so a short cycle that stops while the daily loads go on is seen here alone. A
+  cycle is on while its DAG is unpaused, and an account counts once it has a load of the kind
+  intraday in the journal and the settings of the model name it, as for the late check. A whole load
+  that ends counts as a load for a new problem, so that the cycle has its period again after a daily
+  load that held it. An open problem stays while its cycle is on and the settings name the account,
+  until a load of the kind intraday comes after the problem began: whole loads do not make it go,
+  nor does the maintenance when it deletes the last load of the kind intraday of the account from
+  the journal after 14 days. It goes when a load of the current day comes again, when the cycle is
+  paused or AGORANOMOS_INTRADAY_HOURS is 0, or when the account leaves the settings. While the DAG
+  whose runs the cycle waits for, the daily load or the history of the demo, has a run queued or
+  running, the cycle skips its runs on purpose, and the problems of its accounts stay as they were.
+  Each run asks Airflow for the state of every cycle of SHORT_CYCLES, with any period, and logs it,
+  so that a run with no cycle on asks what a run with one on asks. The card Last load of each
+  account of the Ops collection shows the last load of the kind intraday of each account;
 - backup: the status that the backup service of the ops profile publishes in the volume
   backup-status, as its health check judges it: backup_failed when its last run failed, and
   backup_late when its last good backup is more than 26 hours old, or there is none 26 hours after
