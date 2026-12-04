@@ -2,7 +2,7 @@
 profile.
 
 It runs the demo pipeline once: agoranomos_demo_history, which loads the history of the fictional
-platforms of the demo generator into raw_demo_<platform>, and then agoranomos_demo_transform, which
+platforms of the demo generator into raw_demo_<platform>, and then agoranomos_transform, which
 the five assets of the history start. Then it unpauses agoranomos_demo_daily, which brings the new
 days every day, and agoranomos_demo_intraday, which brings the current day every few hours
 (ADR-0051), each if that DAG has never run, the second unless AGORANOMOS_INTRADAY_HOURS is 0, which
@@ -22,8 +22,9 @@ moves into agoranomos as Demo once, after every item in it that the demo does no
 the root, and its dashboard and questions become those of the advertising.
 
 Each step looks at the current state first. A start that finds a successful run of the history and
-a successful run of the transform after it does not run the pipeline again and leaves the pause
-state of both DAGs as it is, unless the raw tables of the demo are in the shape of a release before
+a successful run of the transform after it, of agoranomos_transform or of the DAG that it was until
+v0.7.0, agoranomos_demo_transform, does not run the pipeline again and leaves the pause state of
+both DAGs as it is, unless the raw tables of the demo are in the shape of a release before
 v0.5, which merged the days of each load in place: then it runs the history again, whose loads drop
 those tables and load them anew, each load under its own id (ADR-0038). A start that finds a run of
 the daily load, or of the short cycle, leaves the pause state of that DAG as it is too. The content
@@ -71,7 +72,12 @@ from metabase_init import (
 )
 
 LOAD_DAG = "agoranomos_demo_history"
-TRANSFORM_DAG = "agoranomos_demo_transform"
+TRANSFORM_DAG = "agoranomos_transform"
+# The transform until v0.7.0, whose runs Airflow keeps after the update, stale and paused: a
+# successful run of it after the history counts as one of the transform, so that the update does
+# not run the history again. On a stack that never ran a release before v0.7.0, Airflow does not
+# know it and answers 404. v0.8.0, which updates from v0.7 only (ADR-0059), can leave it out.
+EARLIER_TRANSFORM_DAG = "agoranomos_demo_transform"
 DAILY_DAG = "agoranomos_demo_daily"
 INTRADAY_DAG = "agoranomos_demo_intraday"
 # The transform runs when each platform of the demo has loaded since its last run: it waits for
@@ -572,6 +578,17 @@ def count_runs(airflow: Airflow, dag_id: str, *states: str, since: str | None = 
     return airflow.call("GET", runs_path(dag_id, states, since))["total_entries"]
 
 
+def transform_succeeded(airflow: Airflow, since: str) -> bool:
+    """Whether a run of the transform whose run_after is not before since has succeeded, of
+    agoranomos_transform or of the DAG that it was until v0.7.0 (EARLIER_TRANSFORM_DAG)."""
+    if count_runs(airflow, TRANSFORM_DAG, "success", since=since):
+        return True
+    earlier = airflow.call(
+        "GET", runs_path(EARLIER_TRANSFORM_DAG, ("success",), since), missing_ok=True
+    )
+    return bool(earlier and earlier["total_entries"])
+
+
 def newest_run(airflow: Airflow, dag_id: str, *states: str) -> dict[str, Any] | None:
     page = airflow.call("GET", runs_path(dag_id, states, None))["dag_runs"]
     return page[0] if page else None
@@ -686,9 +703,7 @@ def run_demo_pipeline(airflow: Airflow, deadline: Deadline, again: bool = False)
     already is waited for, and not started again.
     """
     history = None if again else newest_run(airflow, LOAD_DAG, "success")
-    if history is not None and count_runs(
-        airflow, TRANSFORM_DAG, "success", since=history["run_after"]
-    ):
+    if history is not None and transform_succeeded(airflow, history["run_after"]):
         return False
     for dag_id in (LOAD_DAG, TRANSFORM_DAG):
         airflow.call("PATCH", f"/api/v2/dags/{dag_id}", {"is_paused": False})
@@ -698,9 +713,7 @@ def run_demo_pipeline(airflow: Airflow, deadline: Deadline, again: bool = False)
         f"the DAG {TRANSFORM_DAG} did not finish its earlier runs",
         "see it in Airflow",
     )
-    if history is not None and count_runs(
-        airflow, TRANSFORM_DAG, "success", since=history["run_after"]
-    ):
+    if history is not None and transform_succeeded(airflow, history["run_after"]):
         return True
     load = newest_run(airflow, LOAD_DAG, "queued", "running")
     if load is None:
