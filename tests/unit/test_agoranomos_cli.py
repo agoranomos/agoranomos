@@ -6171,6 +6171,33 @@ def test_status_says_how_old_the_last_rate_of_the_core_is(cli, tmp_path, rows, l
         assert warning in result.stderr
 
 
+# The row of this release, with the days off the file and whether the core takes a rate of the
+# source for the newest day.
+USE_ROW = "built\necb\x1fUSD\x1f2026-11-02\x1f5\x1ft\x1f\x1f0\x1f\x1f0{use}"
+USE_LINE = "Rates: the last rate of ecb into USD is of 2026-11-02, 5 business days ago (ADR-0042)."
+USE_WARNING = "the last rate of ecb is 5 business days old, more than 3"
+
+
+@pytest.mark.parametrize(
+    ("rows", "note", "warns"),
+    [
+        (USE_ROW.format(use="\x1ff"), True, False),
+        (USE_ROW.format(use="\x1ft"), False, True),
+        (USE_ROW.format(use=""), False, True),
+    ],
+    ids=["not in use", "in use", "view before is_in_use"],
+)
+def test_status_warns_of_a_late_rate_only_of_a_source_in_use(cli, tmp_path, rows, note, warns):
+    # ADR-0042: a source whose rates the core takes for no currency on the newest day has an age
+    # that grows for good, so status says so and does not warn, as the watcher skips it.
+    cli.run("init")
+    result = cli.run("status", FAKE_PS_FILE=ps_file(tmp_path, STATUS_TABLE), FAKE_RATES_OUTPUT=rows)
+    assert result.returncode == 0, result.stderr
+    assert USE_LINE in result.stdout.splitlines()
+    assert ("the core takes no rate of ecb for the newest day" in result.stdout) is note
+    assert (USE_WARNING in result.stderr) is warns
+
+
 @pytest.mark.parametrize(
     ("rows", "line", "warnings"),
     [

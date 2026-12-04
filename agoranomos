@@ -1949,8 +1949,10 @@ migrations_status() {
 # or one without a source: the source, the reporting currency,
 # the day of the last rate, how many business days ago, t when that is more than 3, the first day
 # without a rate into the reporting currency and how many such days there are, and the first day
-# off the file of the rates of the deployment and how many such days there are. The view of
-# v0.6 has none of the last two, and that of a release before it none of the last four, and no
+# off the file of the rates of the deployment and how many such days there are, and last t when
+# the core takes a rate of the source for the newest day, is_in_use. The view before is_in_use has
+# none of the last, that of v0.6 none of the last three, and that of a release before it none of
+# the last five, and no
 # row while the core holds no published rate. A warehouse that no run of the transform has
 # reached has no view and gives no line.
 rates_sql() {
@@ -1966,7 +1968,15 @@ SELECT EXISTS (
   SELECT FROM pg_attribute
   WHERE attrelid = 'ops.ops_rates'::regclass AND attname = 'days_off_the_file' AND NOT attisdropped
 ) AS off \gset
-\if :off
+SELECT EXISTS (
+  SELECT FROM pg_attribute
+  WHERE attrelid = 'ops.ops_rates'::regclass AND attname = 'is_in_use' AND NOT attisdropped
+) AS use \gset
+\if :use
+SELECT rate_source, reporting_currency, last_rate_date, business_days_since_rate, is_late,
+  first_day_without_rate, days_without_rate, first_day_off_the_file, days_off_the_file, is_in_use
+FROM ops.ops_rates;
+\elif :off
 SELECT rate_source, reporting_currency, last_rate_date, business_days_since_rate, is_late,
   first_day_without_rate, days_without_rate, first_day_off_the_file, days_off_the_file
 FROM ops.ops_rates;
@@ -1996,7 +2006,9 @@ rate_dag() {
 # What status says of the rates of the core, from the lines of rates_sql ($1), one for each source
 # of the rates (ADR-0042): the day of the last rate that the source published into the reporting
 # currency and how many business days ago, with a warning when that is more than 3, as the view
-# ops.ops_rates says, and the DAG of the loads of the source; that the first source of the order
+# ops.ops_rates says, unless the core takes no rate of the source for the newest day (is_in_use f,
+# as the ECB while the Bank of Italy serves every currency), whose age does not matter and which
+# the watcher skips too, and the DAG of the loads of the source; that the first source of the order
 # has no rate in the core yet, as before the first load of the Bank of Italy on a deployment of
 # v0.5, or that the demo has none into the reporting currency, as after a change of it on the demo
 # stack; or that the core holds none yet; the last day that the file of the rates of the
@@ -2019,7 +2031,7 @@ rates_summary() {
   fi
   # The read at the end of the lines empties its variables: the days without a rate and off the
   # file, the same on every line, are kept apart.
-  while IFS=$FIELD_SEPARATOR read -r rate_source rate_currency rate_day rate_age rate_late rate_gap_day rate_gap_days rate_off_day rate_off_days; do
+  while IFS=$FIELD_SEPARATOR read -r rate_source rate_currency rate_day rate_age rate_late rate_gap_day rate_gap_days rate_off_day rate_off_days rate_in_use; do
     rates_currency=$rate_currency rates_gap_day=$rate_gap_day rates_gap_days=$rate_gap_days
     rates_off_day=$rate_off_day rates_off_days=$rate_off_days
     if [ -z "$rate_source" ]; then
@@ -2033,7 +2045,9 @@ rates_summary() {
     else
       case "$rate_age" in 1) rate_days="1 business day" ;; *) rate_days="$rate_age business days" ;; esac
       say "Rates: the last rate of $rate_source into $rate_currency is of $rate_day, $rate_days ago (ADR-0042)."
-      if [ "$rate_late" = t ]; then
+      if [ "$rate_late" = t ] && [ "$rate_in_use" = f ]; then
+        say "Rates: the core takes no rate of $rate_source for the newest day, so the age of its last rate does not matter (ADR-0042)."
+      elif [ "$rate_late" = t ]; then
         warn "the last rate of $rate_source is $rate_days old, more than 3: its loads brought no newer one, and the core carries it to each day since. The runs of $(rate_dag "$rate_source") in Airflow say why"
       fi
     fi
