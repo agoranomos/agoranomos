@@ -17,7 +17,7 @@ A deployment of agoranomos is one business, which groups its ad accounts and its
     client = "acme"
     ```
 
-3. Trigger `agoranomos_demo_transform` in Airflow to see the change now, or wait for the run after the next load: a change takes effect at the next run of the transform. A mistake in the file fails the first task of that run with one line that names the file and the entry, and the marts keep their data.
+3. Trigger `agoranomos_transform` in Airflow to see the change now, or wait for the run after the next load: a change takes effect at the next run of the transform. A mistake in the file fails the first task of that run with one line that names the file and the entry, and the marts keep their data.
 
 The load of Google Ads reads only the accounts that the file names, so its next daily load takes the last 90 days of a new account, and its 36 months follow by quarters in the background ([When the history arrives](connect-google-ads.md#when-the-history-arrives)).
 
@@ -64,7 +64,7 @@ When the business has agreed rates with a client, such as a rate of the month fo
     to = 2026-11-30
     ```
 
-3. Trigger `agoranomos_demo_transform` in Airflow to see the change now, or wait for the run after the next load. The amounts in the reporting currency of those days take the rate, and `fx_rates_daily` shows it with the source `deployment`.
+3. Trigger `agoranomos_transform` in Airflow to see the change now, or wait for the run after the next load. The amounts in the reporting currency of those days take the rate, and `fx_rates_daily` shows it with the source `deployment`.
 
 Give the rate in the reporting currency where you can: it then applies to any day at the next run. A rate in another currency goes through the rate of that currency that the sources give, which the core may need to load again for a day of the past ([The rates](../reference/data-model.md#the-rates)). An entry that you delete or shorten keeps its rate on its days until the next load of the rates of their source brings their rates again, and `./agoranomos status` warns until then.
 

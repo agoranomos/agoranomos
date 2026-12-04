@@ -422,7 +422,7 @@ The last day of the range of days that the row covers: of a rate of the file of 
 {% enddocs %}
 
 {% docs airflow_dag_id %}
-The DAG of Airflow whose task ran dbt, such as agoranomos_demo_transform; none for a run of dbt by hand.
+The DAG of Airflow whose task ran dbt, such as agoranomos_transform, or agoranomos_demo_transform for a run before v0.7.0; none for a run of dbt by hand.
 {% enddocs %}
 
 {% docs airflow_run_id %}

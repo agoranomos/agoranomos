@@ -20,7 +20,7 @@ pytestmark = [
     pytest.mark.usefixtures("daily_load_paused"),
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 # The views of ops that metabase_reader may read, and a table of elementary that it may not.
 VIEWS = (
     "ops_loads",
@@ -69,9 +69,35 @@ def test_elementary_records_each_model_and_seed_of_a_run(env, airflow_url, token
     )
     # The demo leaves one day of one account out, which a warning test finds when the windows of
     # the run reach it: those of a history do, those of a daily load do not, as the core accepted
-    # the loads before it (test_demo_transform.py checks the warning).
+    # the loads before it (test_transform.py checks the warning).
     assert "pass" in tests.split(), tests
     assert set(tests.split()) <= {"pass", "warn"}, tests
+
+
+def test_the_keys_of_ops_pass_their_tests_as_warnings(env, transform_run):
+    # Each view and table of ops checks its key in the task that builds it, with tests that warn,
+    # so that a report never holds the acceptance of the loads of a run (ADR-0046): on the demo,
+    # each passes.
+    run_id = transform_run["dag_run_id"].replace("'", "''")
+    text = warehouse_output(
+        env,
+        "SELECT model_name || '|' || test_type || '|' || severity || '|' || status "  # noqa: S608 (an ID of Airflow, quoted)
+        f"FROM ops.ops_transform_tests WHERE airflow_run_id = '{run_id}' "
+        "AND schema_name = 'ops' AND model_name LIKE 'ops\\_%'",
+    )
+    found = [tuple(line.split("|")) for line in text.splitlines()]
+    assert {model for model, *_ in found} == {
+        "ops_core_totals",
+        "ops_disk",
+        "ops_history",
+        "ops_loads",
+        "ops_maintenance_steps",
+        "ops_quarantine",
+        "ops_rates",
+        "ops_warehouse_tables",
+    }, found
+    assert len(found) == 16, found
+    assert {(severity, status) for *_, severity, status in found} == {("warn", "pass")}, found
 
 
 def test_the_tests_record_no_row_that_they_found(env, transform_run):

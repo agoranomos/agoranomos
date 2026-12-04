@@ -47,7 +47,8 @@ x-airflow: &airflow
     AGORANOMOS_RATES_SOURCE: ${AGORANOMOS_RATES_SOURCE:-auto}
     # The hours between two loads of the current day (ADR-0051), which the DAG processor reads when
     # it parses the DAGs of the short cycle, and their tasks when they run: a divisor of 24, or 0 for
-    # none (agoranomos_pipelines/intraday.py).
+    # none (agoranomos_pipelines/intraday.py). The watcher reads it, with the time of the backup, for
+    # how long a short cycle may go without a load (agoranomos_pipelines/watcher.py).
     AGORANOMOS_INTRADAY_HOURS: ${AGORANOMOS_INTRADAY_HOURS:-3}
     # The time of the daily backup and its time zone (ADR-0020), as the backup service gets them,
     # from which the DAG processor keeps the runs of the short cycle at least an hour away
@@ -293,7 +294,7 @@ services:
     logging: *logging
 
   # Migrates the metadata database, creates the admin user, keeps the user of the MCP server of Airflow,
-  # sets the pools and deletes the rows older than 90 days, on every start. The entrypoint of the image migrates the database (_AIRFLOW_DB_MIGRATE) and then runs the
+  # sets the pools, pauses the transform of the releases before v0.7.0 and deletes the rows older than 90 days, on every start. The entrypoint of the image migrates the database (_AIRFLOW_DB_MIGRATE) and then runs the
   # command. The command creates the admin with the Airflow CLI, called inside this Python process: the
   # entrypoint's own way, _AIRFLOW_WWW_USER_CREATE, runs airflow users create --password <the password>,
   # which puts the password on the command line of a process. Here the arguments exist only in sys.argv,
@@ -421,6 +422,49 @@ services:
                 if not security.del_register_user(ai_user):
                     raise SystemExit("could not delete the Airflow user ai")
                 print('Deleted the Airflow user "ai": the MCP server of Airflow is off')
+        # The transform was the DAG agoranomos_demo_transform until v0.7.0, which names it
+        # agoranomos_transform. Airflow keeps the earlier DAG with its runs, for their history, and
+        # marks it stale once the DAG processor finds its file gone; it schedules no stale DAG. It is
+        # paused here, before the scheduler starts, so that no run of it starts on the events that
+        # wait for it in the moments before the DAG processor marks it stale; the next load starts
+        # agoranomos_transform, whose pin takes every load that no run accepted. A run of it that the
+        # update cut off, as when its file left the checkout during the run, would stay queued or
+        # running for good, as Airflow examines no run of a stale DAG, and the home page of Airflow
+        # would count it: it ends here as failed, with its tasks that had started, and the tasks
+        # that had not are skipped. This sets the states in the database, as an admin's mark does,
+        # so no alert goes: the listener of the alerts hears only the scheduler. A start that finds
+        # no such DAG, or the DAG paused and no such run, changes nothing and says nothing. v0.8.0,
+        # which updates from v0.7 only (ADR-0059), can leave this out.
+        import contextlib
+        import io
+
+        earlier = "agoranomos_demo_transform"
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            sys.argv = ["airflow", "dags", "pause", earlier, "--output", "json"]
+            main()
+        if earlier in said.getvalue():
+            print(f"Paused the DAG {earlier}, which agoranomos_transform replaces from v0.7.0")
+        from airflow.models.dagrun import DagRun
+        from airflow.utils.session import create_session
+        from airflow.utils.state import DagRunState, State, TaskInstanceState
+
+        with create_session() as session:
+            cut_off = [
+                run
+                for state in (DagRunState.QUEUED, DagRunState.RUNNING)
+                for run in DagRun.find(dag_id=earlier, state=state, session=session)
+            ]
+            for run in cut_off:
+                for instance in run.get_task_instances(session=session):
+                    if instance.state in (None, TaskInstanceState.SCHEDULED):
+                        instance.set_state(TaskInstanceState.SKIPPED, session=session)
+                    elif instance.state not in State.finished:
+                        instance.set_state(TaskInstanceState.FAILED, session=session)
+                run.set_state(DagRunState.FAILED)
+            ended = [run.run_id for run in cut_off]
+        for run_id in ended:
+            print(f"Marked the run {run_id} of the DAG {earlier} failed: the update cut it off")
         # The retention of this database (ADR-0044): the rows older than 90 days go on every start,
         # here, as a task has no access to the database of Airflow. No archive tables, which would
         # stay and grow the database. dag stays out of the tables, and no table of these brings it
@@ -476,8 +520,8 @@ services:
 
   airflow-apiserver:
     <<: *airflow
-    mem_limit: ${AIRFLOW_APISERVER_MEMORY:-512m}
-    memswap_limit: ${AIRFLOW_APISERVER_MEMORY:-512m}
+    mem_limit: ${AIRFLOW_APISERVER_MEMORY:-640m}
+    memswap_limit: ${AIRFLOW_APISERVER_MEMORY:-640m}
     command: ["api-server"]
     ports:
       - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
@@ -515,8 +559,8 @@ services:
     <<: *airflow
     # It runs the tasks, so it gets the limit of the tasks. With CeleryExecutor the worker runs them,
     # with a limit of its own, and this service gets a smaller one (compose.celery.yaml).
-    mem_limit: ${AIRFLOW_TASKS_MEMORY:-1280m}
-    memswap_limit: ${AIRFLOW_TASKS_MEMORY:-1280m}
+    mem_limit: ${AIRFLOW_TASKS_MEMORY:-1408m}
+    memswap_limit: ${AIRFLOW_TASKS_MEMORY:-1408m}
     command: ["scheduler"]
     environment:
       <<: *airflow-environment
@@ -747,8 +791,10 @@ services:
     profiles: [core]
     restart: "no"
     user: "65534:65534"
-    mem_limit: 256m
-    memswap_limit: 256m
+    # 1.5 times its peak of 171 MiB in the stack tests of 30 November 2026, by the formula of the
+    # one-shot jobs (docs/reference/system-requirements.md).
+    mem_limit: 384m
+    memswap_limit: 384m
     entrypoint: ["python", "/opt/agoranomos/metabase/metadata.py", "export"]
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
@@ -819,8 +865,16 @@ services:
     tmpfs:
       - /tmp
     networks: [data]
+    # It needs nothing of metadata-export, and waits for it for two reasons. The two never run at
+    # once, nor the three with airflow-init, so the largest group of one-shot jobs that can run at
+    # the same time, which the memory budget counts, is two jobs of 384 MiB (ADR-0048). And the
+    # path of Metabase, metabase-init after metadata-export and marts-init, stays free of Airflow:
+    # in server mode a failed airflow-init leaves metabase-init and the proxy, and so the
+    # dashboards, as they are. metabase-init waited for both jobs already.
     depends_on:
       db-init:
+        condition: service_completed_successfully
+      metadata-export:
         condition: service_completed_successfully
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

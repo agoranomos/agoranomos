@@ -34,7 +34,7 @@ from airflow_api import (
 )
 from stack_helpers import REPO_ROOT, wait_for, warehouse, warehouse_output
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 # The asset of a run of the transform in which every task succeeded (assets.py).
 TRANSFORMED = "agoranomos_transformed"
 # The rows of each whole load of a schema of raw, by load and account, with the kind that its

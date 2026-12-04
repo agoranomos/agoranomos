@@ -27,7 +27,7 @@ from stack_helpers import wait_for, warehouse_output
 pytestmark = pytest.mark.usefixtures("daily_load_paused")
 
 MAINTENANCE = "agoranomos_maintenance"
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 # The age of the rows of the stop: more than the 90 days of _dlt_loads.
 STOPPED = 100
 UTC_MONTH = "date_trunc('month', now() AT TIME ZONE 'UTC')"

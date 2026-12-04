@@ -2887,13 +2887,77 @@ def test_every_test_that_blocks_carries_the_tag_critical_and_no_warning_does():
             assert (by_directory or tagged) is (not warns), (str(relative), name)
     # The tests of the base package, as of November 2026: a parser that found fewer would pass a
     # test that lost its tag.
-    assert counted == 441, counted
+    assert counted == 457, counted
     for path in sorted((DBT / "tests").glob("*.sql")):
         text = path.read_text(encoding="utf-8")
         tagged = "{{ config(tags=['critical']) }}" in text
         warns = "{{ config(severity='warn') }}" in text
         assert tagged is (not warns), path.name
         assert text.count("config(") == 1, path.name
+
+
+# The tests of the views and tables of ops, the keys that the watcher, the cards of the Ops
+# collection and ./agoranomos status read, by model: the columns of a unique_combination, or the
+# column of a test of one column.
+OPS_TESTS = {
+    "ops_loads": [
+        ("unique_combination", "platform, account_id"),
+        ("not_null", "platform"),
+        ("not_null", "account_id"),
+    ],
+    "ops_rates": [("unique", "rate_source")],
+    "ops_history": [("unique_combination", "platform, account_id")],
+    "ops_warehouse_tables": [("unique_combination", "schema_name, table_name")],
+    "ops_quarantine": [("unique_combination", "platform, account_id, reason")],
+    "ops_maintenance_steps": [
+        ("not_null", "finished_at"),
+        ("not_null", "task"),
+        ("not_null", "target"),
+    ],
+    "ops_disk": [("unique", "measured_at"), ("not_null", "measured_at")],
+    "ops_core_totals": [
+        ("unique_combination", "checked_at, platform, account_id"),
+        ("not_null", "checked_at"),
+        ("not_null", "platform"),
+        ("not_null", "account_id"),
+    ],
+}
+
+
+def test_every_test_of_ops_checks_a_key_and_warns():
+    # The views and tables of ops are reports: no model reads them, so a test of one that blocked
+    # would stop nothing but its own task, and with it the acceptance of the loads of the run, which
+    # waits for every task of dbt (ADR-0046). Each warns instead, and the Ops collection counts it
+    # among the tests that warned. ops_transform_nodes and ops_transform_tests have none: their rows
+    # are the records of elementary, up to 90 days of every run, which a test would read in each.
+    # Nor has ops_restatements, which takes seconds to read on the profile of an agency, as it
+    # reads the fact of the campaigns on each day that a load of the last 35 days replaced: its last
+    # group by gives its key, which this test checks instead.
+    restatements = (DBT / "models" / "ops" / "ops_restatements.sql").read_text(encoding="utf-8")
+    assert restatements.endswith("\nfrom days\ngroup by source, kind, age_days\n")
+    text = (DBT / "models" / "ops" / "_ops__models.yml").read_text(encoding="utf-8")
+    found: dict[str, list[tuple[str, str]]] = {}
+    for model, body in blocks(text, 2).items():
+        lines = body.splitlines()
+        for i, line in enumerate(lines):
+            item = TEST_ITEM.match(line)
+            if not item:
+                continue
+            name = item.group(2)
+            if name == "unique_combination":
+                columns = re.search(r"columns: \[(.*)\]", lines[i + 2]).group(1)
+            else:
+                column = next(
+                    re.match(r" +- name: (\w+)$", lines[j])
+                    for j in range(i, -1, -1)
+                    if re.match(r" +- name: (\w+)$", lines[j])
+                )
+                columns = column.group(1)
+            found.setdefault(model, []).append((name, columns))
+    assert found == OPS_TESTS
+    tests = generic_tests(text)
+    assert len(tests) == sum(len(listed) for listed in OPS_TESTS.values())
+    assert all(warns and not tagged for _, tagged, warns in tests)
 
 
 def test_each_name_of_a_shape_goes_through_to_name():
