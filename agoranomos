@@ -1946,15 +1946,14 @@ migrations_status() {
 
 # The SQL of the rates of the core (ADR-0042), which status runs as postgres: a line built once
 # the transform has built the view ops.ops_rates, then its rows, one for each source of the rates,
-# or one without a source: the source, the reporting currency,
-# the day of the last rate, how many business days ago, t when that is more than 3, the first day
-# without a rate into the reporting currency and how many such days there are, and the first day
-# off the file of the rates of the deployment and how many such days there are, and last t when
-# the core takes a rate of the source for the newest day, is_in_use. The view before is_in_use has
-# none of the last, that of v0.6 none of the last three, and that of a release before it none of
-# the last five, and no
-# row while the core holds no published rate. A warehouse that no run of the transform has
-# reached has no view and gives no line.
+# or one without a source: the source, the reporting currency, the day of the last rate, how many
+# business days ago, t when that is more than 3, the first day without a rate into the reporting
+# currency and how many such days there are, the first day off the file of the rates of the
+# deployment and how many such days there are, and t when the core takes a rate of the source for
+# the newest day, is_in_use. A view built before is_in_use has none of the last, that of v0.6 none
+# of the last three, and that of a release before it none of the last five and no row while the
+# core holds no published rate. A warehouse that no run of the transform has reached has no view
+# and gives no line.
 rates_sql() {
   cat << 'SQL'
 SELECT to_regclass('ops.ops_rates') IS NOT NULL AS built \gset
