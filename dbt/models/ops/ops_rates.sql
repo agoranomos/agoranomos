@@ -13,7 +13,11 @@
 --   working days of TARGET, and their loads of the morning take the days up to yesterday, so the
 --   rate of a day is 1 business day old on the next one, and more than 3 is late; the NBK
 --   publishes on every calendar day, its rate of a day before the day. A closing day of TARGET
---   counts as a business day.
+--   counts as a business day. And whether the core takes a rate of the source, or the second leg
+--   of one, for the newest day of the rates, the last day of core.fx_rates_daily in the reporting
+--   currency: a source of the order that serves none of the currencies of the accounts, as the
+--   ECB while the Bank of Italy publishes each of them, keeps the age of its last rate that the
+--   core took, which grows old while its loads go on (agoranomos_pipelines/watcher.py).
 -- * The days without a rate: for each currency of an account but the reporting currency, the
 --   calendar days from the first to the last day of the facts of its accounts on which the core
 --   holds no rate of the currency into the reporting currency, as after a change of
@@ -75,6 +79,20 @@ ages as (
     select source, max(published_on) as published_on
     from used
     group by source
+),
+
+-- The sources of the rows of the newest day of the rates, as the rate of a currency or as its
+-- second leg. The key of the table starts with the day, so the newest day is one read of its
+-- index.
+newest as (
+    select rate_source as source
+    from rates
+    where rate_date = (select max(rate_date) from rates)
+    union
+    select cross_source
+    from rates
+    where rate_date = (select max(rate_date) from rates)
+        and cross_source is not null
 ),
 
 real as (
@@ -366,6 +384,7 @@ select
     end as last_rate_date,
     a.business_days::integer as business_days_since_rate,
     case when o.source = 'deployment' then false else a.business_days > 3 end as is_late,
+    case when o.source is not null then o.source in (select source from newest) end as is_in_use,
     g.first_day as first_day_without_rate,
     g.days::integer as days_without_rate,
     s.first_day as first_day_without_rate_of_source,

@@ -230,7 +230,7 @@ The rates of the Bank of Italy are indicative, its answers say, and no financial
 
 ## Alerts
 
-The stack sends an alert through [Apprise](https://github.com/caronc/apprise) when a run of a DAG fails, and when the DAG `agoranomos_watcher`, every 15 minutes, finds an account in quarantine or late, a backup that failed or is late, or a disk with less than 10 GiB free ([ADR-0045](../adr/0045-send-alerts-from-airflow-through-apprise.md), [Get alerts](../how-to/watch-the-pipeline.md#get-alerts)).
+The stack sends an alert through [Apprise](https://github.com/caronc/apprise) when a run of a DAG fails, and when the DAG `agoranomos_watcher`, every 15 minutes, finds an account in quarantine or late, a rate that is late or days without a rate, a backup that failed or is late, or a disk with less than 10 GiB free ([ADR-0045](../adr/0045-send-alerts-from-airflow-through-apprise.md), [Get alerts](../how-to/watch-the-pipeline.md#get-alerts)).
 
 | Setting | Default | What it does |
 |---|---|---|
