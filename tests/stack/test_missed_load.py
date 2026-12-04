@@ -40,7 +40,7 @@ pytestmark = [
     pytest.mark.transform,
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 ASSETS = 5
 SOURCE = "demo_social"
 DATASET = f"raw_{SOURCE}"

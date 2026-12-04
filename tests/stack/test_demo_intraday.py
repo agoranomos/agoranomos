@@ -67,7 +67,7 @@ pytestmark = [
 ]
 
 INTRADAY = "agoranomos_demo_intraday"
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 ASSET = "agoranomos_demo_intraday"
 SOURCE = "demo_search"
 ACCOUNTS = tuple(account.account_id for account in search.accounts())

@@ -37,7 +37,7 @@ pytestmark = [
     pytest.mark.transform,
 ]
 
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 ASSETS = 5
 # The two accounts of demo_search, one of which the test breaks, and the one of demo_video.
 ACCOUNTS = {account.account_id: account for account in world.ACCOUNTS}

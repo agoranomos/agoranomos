@@ -1,4 +1,4 @@
-"""The transform, agoranomos_demo_transform: the five assets of the history start it, it loads the
+"""The transform, agoranomos_transform: the five assets of the history start it, it loads the
 settings of the model, pins the loads that have ended, and dbt builds the model from them; a load
 that ends between two tasks of dbt waits for the next run, and a failed critical test, or a mistake
 in a settings file, keeps the marts as they were. A run that succeeds accepts its loads and
@@ -50,7 +50,7 @@ pytestmark = [
 ]
 
 HISTORY = "agoranomos_demo_history"
-TRANSFORM = "agoranomos_demo_transform"
+TRANSFORM = "agoranomos_transform"
 SETTINGS = "load_settings"
 # The task that pins the loads that have ended, after the settings and before every other task of
 # dbt (ADR-0046).
@@ -173,7 +173,7 @@ import pathlib
 
 events = []
 for day in pathlib.Path("/opt/airflow/logs/dag_processor").iterdir():
-    path = day / "agoranomos" / "agoranomos_demo_transform.py.log"
+    path = day / "agoranomos" / "agoranomos_transform.py.log"
     if day.is_symlink() or not path.is_file():
         continue
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -302,15 +302,27 @@ def euro_rate(day):
     return Decimal(common.major(fx.rate_ten_thousandths(day), 4))
 
 
-def expected_rate(day, currency, reporting):
+def expected_rate(day, currency, reporting, last):
     """The rate of a currency into the reporting currency on a day, by the rule of the model: the
     last rate published on or before the day, through the euro, to eight places. The demo has
-    accounts in US dollars and in euros, and the reporting currency is one of the two."""
+    accounts in US dollars and in euros, and the reporting currency is one of the two. The demo
+    publishes its rates up to last, the last day of its loads of the rates, so a later day, such
+    as the partial day of today that its short cycle loads, carries the rate of last, as the core
+    does (core_fx_rates_daily.sql), and not the rate that the generator would give the day."""
     if currency == reporting:
         return Decimal(1)
+    rate = euro_rate(min(day, last))
     if reporting == "USD":
-        return euro_rate(day).quantize(Q8, ROUND_HALF_UP)
-    return (Decimal(1) / euro_rate(day)).quantize(Q8, ROUND_HALF_UP)
+        return rate.quantize(Q8, ROUND_HALF_UP)
+    return (Decimal(1) / rate).quantize(Q8, ROUND_HALF_UP)
+
+
+def last_day_of_the_demo_rates(env):
+    """The last day that a load of the rates of the demo covers, as the pin recorded it: the core
+    carries the rate of that day over the days after it."""
+    last = warehouse_output(env, "SELECT max(window_to) FROM core.loads WHERE source = 'demo_fx'")
+    assert last, "no load of the rates of the demo in core.loads"
+    return date.fromisoformat(last)
 
 
 def name_periods(versions):
@@ -631,11 +643,12 @@ def test_the_rates_of_the_mart_are_those_of_the_generator(env, transform_run):
         "SELECT rate_date, currency, reporting_currency, rate_into_reporting_currency "
         "FROM marts.fx_rates_daily",
     )
+    last = last_day_of_the_demo_rates(env)
     wrong = [
         row
         for row in rows
         if row[2] != reporting
-        or Decimal(row[3]) != expected_rate(date.fromisoformat(row[0]), row[1], reporting)
+        or Decimal(row[3]) != expected_rate(date.fromisoformat(row[0]), row[1], reporting, last)
     ]
     assert rows, "marts.fx_rates_daily is empty"
     assert not wrong, wrong[:3]
@@ -645,12 +658,13 @@ def test_the_rates_of_the_mart_are_those_of_the_generator(env, transform_run):
 def test_spend_in_the_reporting_currency_is_spend_at_the_rate_of_its_day(env, transform_run):
     reporting = env.get("AGORANOMOS_REPORTING_CURRENCY") or "USD"
     rows = rows_of(env, f"SELECT report_date, currency, spend, spend_reporting FROM {MART}")  # noqa: S608 (constants of this file)
+    last = last_day_of_the_demo_rates(env)
     wrong = [
         row
         for row in rows
         if Decimal(row[3])
         != (
-            Decimal(row[2]) * expected_rate(date.fromisoformat(row[0]), row[1], reporting)
+            Decimal(row[2]) * expected_rate(date.fromisoformat(row[0]), row[1], reporting, last)
         ).quantize(Q6, ROUND_HALF_UP)
     ]
     assert rows, f"{MART} is empty"

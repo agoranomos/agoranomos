@@ -85,7 +85,7 @@ It takes about half an hour, most of it the first start.
 
 1. Open Airflow at <http://127.0.0.1:8080> and sign in with the user name `admin` and the value of `AIRFLOW_ADMIN_PASSWORD` in `.env`.
 2. Open the DAG `agoranomos_demo_history`. Its run loaded the 18 months of the demo, one task for each platform and one for the exchange rates, such as `load_demo_search`, into the warehouse, as each API would give the data.
-3. Open the DAG `agoranomos_demo_transform`. It ran when the five loads were done, and its tasks built what the dashboards read:
+3. Open the DAG `agoranomos_transform`. It ran when the five loads were done, and its tasks built what the dashboards read:
     - `load_settings` loaded the settings of the model, such as which client each account belongs to;
     - `pin` pinned the loads that had ended, the five of the history, which the tasks after it read, so that a load that ends during a run waits for the next one;
     - `elementary` built the tables in which each task of dbt records how it went, which the Ops collection shows;
@@ -95,9 +95,9 @@ It takes about half an hour, most of it the first start.
 5. Look at the DAG `agoranomos_demo_intraday`. Every 3 hours, as `AGORANOMOS_INTRADAY_HOURS` in `.env` sets by default, it loads the current day of each account of Demo Search as far as it has gone, and the transform runs again after it. Its first run came right after the history. The dashboard **Advertising**, in the collection **agoranomos / Advertising**, shows these rows in its card **Today, as of the load**, with the moment of the load, and its other cards count whole days only. The next morning `agoranomos_demo_daily` takes the day whole and replaces them.
 
 <figure class="ag-shot" markdown="span">
-    ![The graph of the DAG agoranomos_demo_transform in Airflow: the tasks load_settings, pin and elementary, then the task group dbt, then accept, followed by transformed and clean_raw, and beside it the duration of the last runs](../assets/screenshots/airflow-transform-light.webp#only-light){ width="1440" height="900" loading="lazy" }
-    ![The graph of the DAG agoranomos_demo_transform in Airflow: the tasks load_settings, pin and elementary, then the task group dbt, then accept, followed by transformed and clean_raw, and beside it the duration of the last runs, in the dark theme](../assets/screenshots/airflow-transform-dark.webp#only-dark){ width="1440" height="900" loading="lazy" }
-    <figcaption>Airflow · the graph of agoranomos_demo_transform · demo data</figcaption>
+    ![The graph of the DAG agoranomos_transform in Airflow: the tasks load_settings, pin and elementary, then the task group dbt, then accept, followed by transformed and clean_raw, and beside it the duration of the last runs](../assets/screenshots/airflow-transform-light.webp#only-light){ width="1440" height="900" loading="lazy" }
+    ![The graph of the DAG agoranomos_transform in Airflow: the tasks load_settings, pin and elementary, then the task group dbt, then accept, followed by transformed and clean_raw, and beside it the duration of the last runs, in the dark theme](../assets/screenshots/airflow-transform-dark.webp#only-dark){ width="1440" height="900" loading="lazy" }
+    <figcaption>Airflow · the graph of agoranomos_transform · demo data</figcaption>
 </figure>
 
 ## Check the health of the pipeline

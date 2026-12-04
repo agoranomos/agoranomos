@@ -7,6 +7,7 @@ from pathlib import Path
 
 import content
 import ops
+from test_dbt_project import METABASE_KINDS, METABASE_NAME_TYPES
 
 OPS_MODELS = Path(__file__).resolve().parents[2] / "dbt" / "models" / "ops"
 
@@ -212,3 +213,47 @@ def test_the_view_of_the_loads_says_whether_the_settings_name_the_account():
         assert line in text, line
     models = (OPS_MODELS / "_ops__models.yml").read_text(encoding="utf-8")
     assert "      - name: is_in_settings\n" in models
+
+
+def test_the_card_of_the_rates_shows_the_view_that_the_watcher_reads():
+    # The age of the rates of each source, whether the core takes a rate of it for the newest day,
+    # and the days without a rate, of which the watcher sends alerts (watcher.py of the pipelines).
+    [question] = [q for q in ops.QUESTIONS if q["key"] == "rates"]
+    assert "FROM ops.ops_rates" in question["query"]
+    assert {"is_late", "is_in_use", "days_without_rate"} <= set(question["columns"])
+    # In use: a source of a rate, or of its second leg, on the newest day of the rates.
+    text = (OPS_MODELS / "ops_rates.sql").read_text(encoding="utf-8")
+    assert text.count("where rate_date = (select max(rate_date) from rates)") == 2
+    assert "select cross_source\n    from rates" in text
+    assert "o.source in (select source from newest) end as is_in_use" in text
+
+
+# The types of PostgreSQL of the answers of Ops, as the kinds of METABASE_KINDS name them.
+OPS_KINDS = {
+    "text": "text",
+    "varchar": "text",
+    "int4": "bigint",
+    "int8": "bigint",
+    "numeric": "numeric",
+    "date": "date",
+    "bool": "boolean",
+    "timestamptz": "timestamptz",
+}
+
+
+def test_metabase_gives_no_column_of_ops_another_type_by_its_name():
+    # A column whose name Metabase types, such as rate_source, a text that holds source, gets that
+    # type in the code: otherwise each run of the question changes its result_metadata, and each
+    # start of metabase-init reverts it and logs a revert of an edit.
+    for question in ops.QUESTIONS:
+        for column in ops.answer_columns(question):
+            kinds = METABASE_KINDS[OPS_KINDS[column.database_type]]
+            named = next(
+                (
+                    given
+                    for pattern, kind, given in METABASE_NAME_TYPES
+                    if kind in kinds and re.search(pattern, column.name)
+                ),
+                None,
+            )
+            assert column.semantic_type == named, (question["key"], column.name, named)

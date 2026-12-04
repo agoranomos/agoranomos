@@ -1,7 +1,7 @@
 # The dbt project of agoranomos (ADR-0005): the model of advertising statistics (ADR-0036,
 # ADR-0037), from the raw data of each platform through staging and the intermediate models to the
 # core, and the marts as views over the core. Airflow runs
-# it through Cosmos, in the DAG agoranomos_demo_transform, as the transformer role. The project is
+# it through Cosmos, in the DAG agoranomos_transform, as the transformer role. The project is
 # mounted read-only: Cosmos runs dbt in a temporary folder that links to the project, where dbt
 # writes its target and logs folders.
 name: agoranomos
