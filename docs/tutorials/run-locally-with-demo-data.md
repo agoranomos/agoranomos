@@ -107,11 +107,11 @@ It takes about half an hour, most of it the first start.
     - **Late accounts** shows 0: every account was loaded in the last 36 hours.
     - **Failed models** shows 0: every model and seed of the last run of the transform was built.
     - **Failed or warned tests** counts the tests of the last run of the transform only. The demo leaves one day of one account of Demo Social out on purpose, about 120 days ago, and the test `assert_every_day_of_an_account_has_statistics` looks for such a day from the first day of the loads that a run reads. After the first run, which read the 18 months of the history, the card shows 1, that warning. A later run reads the loads of `agoranomos_demo_intraday` or `agoranomos_demo_daily`, which start well after that day, so the test passes and the card shows 0. **Tests that warned or failed, last 30 days**, further down, still names the warning.
-3. Look at **Last load of each account**: one row for each account of each platform, with the last day that a load took and how many hours ago it ran.
+3. Look at **Last load of each account**: one row for each account of each platform, with the last day that a whole load took and how many hours ago it ran, and for the two accounts of Demo Search the last load of `agoranomos_demo_intraday`, in **Last Load of Today**.
 
 <figure class="ag-shot" markdown="span">
-    ![The dashboard Pipeline health in Metabase: late accounts, failed models, failed or warned tests and the size of the warehouse, then the accounts in quarantine, none, and the last load of each account](../assets/screenshots/pipeline-health-light.webp#only-light){ width="1440" height="900" loading="lazy" }
-    ![The dashboard Pipeline health in Metabase: late accounts, failed models, failed or warned tests and the size of the warehouse, then the accounts in quarantine, none, and the last load of each account, in the dark theme](../assets/screenshots/pipeline-health-dark.webp#only-dark){ width="1440" height="900" loading="lazy" }
+    ![The dashboard Pipeline health in Metabase: late accounts, failed models, failed or warned tests and the size of the warehouse, then the accounts in quarantine, none, and the last load of each account, with the last load of the short cycle of the current day of the two accounts of Demo Search](../assets/screenshots/pipeline-health-light.webp#only-light){ width="1440" height="900" loading="lazy" }
+    ![The dashboard Pipeline health in Metabase: late accounts, failed models, failed or warned tests and the size of the warehouse, then the accounts in quarantine, none, and the last load of each account, with the last load of the short cycle of the current day of the two accounts of Demo Search, in the dark theme](../assets/screenshots/pipeline-health-dark.webp#only-dark){ width="1440" height="900" loading="lazy" }
     <figcaption>Metabase · agoranomos / Ops · Pipeline health · demo data</figcaption>
 </figure>
 

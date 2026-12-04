@@ -22,8 +22,8 @@ agoranomos comes with a demo: the history of 18 months of a fictional business w
 - **Airflow**, at the address that `up` prints: sign in as `admin` with `AIRFLOW_ADMIN_PASSWORD` from `.env`, and open the DAGs `agoranomos_demo_history`, whose five tasks load one platform each, `agoranomos_transform`, `agoranomos_demo_daily`, `agoranomos_demo_intraday`, their runs and the assets between them.
 
 <figure class="ag-shot" markdown="span">
-    ![The DAGs of agoranomos in Airflow, among them agoranomos_demo_daily, agoranomos_demo_history, agoranomos_demo_intraday and agoranomos_transform, with their schedules and last runs](../assets/screenshots/airflow-dags-light.webp#only-light){ width="1440" height="900" loading="lazy" }
-    ![The DAGs of agoranomos in Airflow, among them agoranomos_demo_daily, agoranomos_demo_history, agoranomos_demo_intraday and agoranomos_transform, with their schedules and last runs, in the dark theme](../assets/screenshots/airflow-dags-dark.webp#only-dark){ width="1440" height="900" loading="lazy" }
+    ![The 21 DAGs of agoranomos in Airflow, by name, the first of them agoranomos_bank_of_italy_daily, agoranomos_demo_daily, agoranomos_demo_history, agoranomos_demo_intraday and agoranomos_ecb_daily, with their schedules, last runs and next runs](../assets/screenshots/airflow-dags-light.webp#only-light){ width="1440" height="900" loading="lazy" }
+    ![The 21 DAGs of agoranomos in Airflow, by name, the first of them agoranomos_bank_of_italy_daily, agoranomos_demo_daily, agoranomos_demo_history, agoranomos_demo_intraday and agoranomos_ecb_daily, with their schedules, last runs and next runs, in the dark theme](../assets/screenshots/airflow-dags-dark.webp#only-dark){ width="1440" height="900" loading="lazy" }
     <figcaption>Airflow · the DAGs of agoranomos · demo data</figcaption>
 </figure>
 
