@@ -36,13 +36,15 @@ the alerts that it sends of it through Apprise (ADR-0045):
   loads of the kind intraday out, so a short cycle that stops while the daily loads go on is seen
   here alone. A cycle is on while its DAG is unpaused, and an account counts once it has a load of
   the kind intraday in the journal and the settings of the model name it, as for the late check.
-  An open problem stays while its cycle is on and the settings name the account, also once the
-  maintenance has deleted the last load of the kind intraday of the account from the journal,
-  after 14 days: it goes when a load of the current day comes again, when the cycle is paused or
-  AGORANOMOS_INTRADAY_HOURS is 0, or when the account leaves the settings. While the DAG whose runs
-  the cycle waits for, the daily load or the history of the demo, has a run queued or running, the
-  cycle skips its runs on purpose: the problems of its accounts stay as they were, and a whole load
-  that ends counts as a load, so that the cycle has its period again after it. Each run asks
+  A whole load that ends counts as a load for a new problem, so that the cycle has its period
+  again after a daily load that held it. An open problem stays while its cycle is on and the
+  settings name the account, until a load of the kind intraday comes after the problem began:
+  whole loads do not make it go, nor does the maintenance when it deletes the last load of the
+  kind intraday of the account from the journal after 14 days. It goes when a load of the current
+  day comes again, when the cycle is paused or AGORANOMOS_INTRADAY_HOURS is 0, or when the account
+  leaves the settings. While the DAG whose runs the cycle waits for, the daily load or the history
+  of the demo, has a run queued or running, the cycle skips its runs on purpose, and the problems
+  of its accounts stay as they were. Each run asks
   Airflow for the state of every cycle of SHORT_CYCLES, with any period, and logs it, so that a run
   with no cycle on asks what a run with one on asks. The card Last load of each account of the Ops
   collection shows the last load of the kind intraday of each account;
@@ -314,10 +316,11 @@ def intraday_problems(
     cycles, the states of the cycles, and the rows of ops.alert_state, held:
     - an account of a cycle that is on, with a load of the kind intraday, that the settings name,
       whose last load is older than limit;
-    - an open problem, as it was, of a cycle that is held, or of a cycle that is on whose account
-      has no load of the kind intraday any more, as the maintenance deletes it after 14 days, while
-      the settings name the account: only a load of the current day, a pause of the cycle or the
-      account leaving the settings makes it go."""
+    - an open problem, as it was, of a cycle that is held, or of a cycle that is on while the
+      settings name the account and no load of the kind intraday has come since the problem
+      began, also when whole loads came, or the maintenance deleted the last load of the kind
+      intraday from the journal after 14 days: only a load of the current day, a pause of the
+      cycle or the account leaving the settings makes it go."""
     from agoranomos_alerts import moment
 
     accounts = {}
@@ -336,7 +339,10 @@ def intraday_problems(
             continue
         state = states.get(row.subject.split(" ", 1)[0])
         last_intraday, in_settings = accounts.get(row.subject, (None, None))
-        if state == HELD or (state == ON and last_intraday is None and in_settings is not False):
+        stopped = last_intraday is None or last_intraday <= row.since
+        if row.key in {problem.key for problem in found}:
+            continue
+        if state == HELD or (state == ON and in_settings is not False and stopped):
             found.append(Problem(row.kind, row.subject, row.reason, row.since, row.detail))
     return found
 

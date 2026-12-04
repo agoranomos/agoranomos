@@ -399,7 +399,8 @@ def test_a_cycle_that_is_paused_or_unknown_is_no_problem_and_one_that_is_held_ke
 
 
 def open_row(subject="google_ads 1234567890"):
-    return watcher.Row("intraday", subject, "intraday_stopped", NOW - 20 * DAY, NOW - DAY, None)
+    # Named two days ago, when the last load of the cycle was a day older.
+    return watcher.Row("intraday", subject, "intraday_stopped", NOW - 2 * DAY, NOW - DAY, None)
 
 
 @pytest.mark.parametrize(
@@ -411,6 +412,13 @@ def open_row(subject="google_ads 1234567890"):
         # Every account of the source dropped out of ops.ops_loads: the state of its cycle still
         # counts, as Airflow is asked for every cycle.
         ([], {"google_ads": watcher.ON}, True),
+        # The cycle stays stopped while the daily loads go on: a whole load after the problem
+        # began does not make it go.
+        (
+            [loads(whole=NOW - timedelta(hours=2), last=NOW - 3 * DAY)],
+            {"google_ads": watcher.ON},
+            True,
+        ),
         # The cycle is paused, or the account left the settings: the problem goes.
         ([loads(last=None)], {"google_ads": watcher.OFF}, False),
         ([loads(last=None, listed=False)], {"google_ads": watcher.ON}, False),
