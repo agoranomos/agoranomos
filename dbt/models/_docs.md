@@ -102,7 +102,7 @@ How many times the ads of the account were shown on the day, as the ad platform 
 {% enddocs %}
 
 {% docs total_clicks %}
-How many times the ads of the account were clicked on the day with a click that leads to the site, as the ad platform totals them for the account over all its campaigns: the clicks of Google, the clicks (destination) of TikTok and the link clicks of Meta, as in clicks. Each run compares them with the sum of the campaigns of the account (G0a).
+How many times the ads of the account were clicked on the day with a click that leads to the site, as the ad platform totals them for the account over all its campaigns: the clicks of Google, the clicks (destination) of TikTok and the link clicks of Meta, as in clicks. G0a does not compare them with the sum of the campaigns of the account, as the link clicks of Meta are counted apart at the two levels and differ on a healthy day.
 {% enddocs %}
 
 {% docs total_spend %}

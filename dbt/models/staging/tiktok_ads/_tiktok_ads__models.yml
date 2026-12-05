@@ -397,10 +397,11 @@ models:
       the data of all the ads of the advertiser: the side of the platform of G0a (ADR-0035,
       ADR-0053), with the load of each row; clicks are the clicks (destination). It is empty until
       the first load. report_date, platform and account_id are its key. int_g1_failures compares the
-      statistics of the campaigns of each advertiser and day with them, and holds an advertiser
-      whose campaigns do not add up to them, within the share of platform_totals_tolerance, out of
-      the core and the marts, and core.platform_totals_daily keeps them. Its tests guard the marts:
-      when one of them fails, dbt does not rebuild the models that read this one.
+      impressions and spend of the campaigns of each advertiser and day with them, and holds an
+      advertiser whose campaigns do not add up to them, within the share of
+      platform_totals_tolerance, out of the core and the marts, and core.platform_totals_daily
+      keeps them. Its tests guard the marts: when one of them fails, dbt does not rebuild the
+      models that read this one.
     columns:
       - name: report_date
         description: '{{ doc("report_date") }}'
