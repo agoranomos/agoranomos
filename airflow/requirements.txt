@@ -1,6 +1,6 @@
 # Airflow's own environment in the image of agoranomos: airflow/Dockerfile installs these with the
 # constraints of the base image. dbt is not here: it has an environment of its own.
-dlt[postgres]==1.32.0
+dlt[postgres]==1.33.0
 astronomer-cosmos==1.16.0
 # Apprise sends the alerts (ADR-0045), at the version that the constraints of Airflow 3.4.0 hold
 # (constraints-3.13.txt of the tag constraints-3.4.0, as of November 2026): a pin that differs from
