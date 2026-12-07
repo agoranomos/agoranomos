@@ -84,7 +84,7 @@ class Session:
         return bool(result.get("isError")), text
 
     def rows(self, tool: str, arguments: dict[str, Any]) -> list[dict[str, Any]]:
-        """The rows that a tool of Toolbox returns: Toolbox 1.18.0 sends each row as an item of
+        """The rows that a tool of Toolbox returns: Toolbox 1.19.0 sends each row as an item of
         the content of its answer, a JSON object."""
         result = self.request("tools/call", {"name": tool, "arguments": arguments})
         texts = [c.get("text", "") for c in result.get("content", [])]
