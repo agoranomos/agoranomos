@@ -66,7 +66,7 @@ jobs:
           cache-binary: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.12"
+          version: "0.13.13"
       # The newest release that GitHub lists, which is neither a draft nor a pre-release, or the
       # tag that a run by hand names.
       - name: Find the release to upgrade from
