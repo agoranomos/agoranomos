@@ -225,9 +225,9 @@ dbt-common==1.39.0 \
     #   dbt-adapters
     #   dbt-core
     #   dbt-postgres
-dbt-core==1.12.7 \
-    --hash=sha256:1467f0195b91deac5215942920fddf39b4efa9cb9e7b4be51d899d7362fb4a4d \
-    --hash=sha256:9e83a113858310b09bc3af336f1cf1afe2f49c115d86a46f89473ab0e81b9c01
+dbt-core==1.12.8 \
+    --hash=sha256:4c1aa762881f44b758a55c38eb74a6080ce9e354a59f13d6358f2793bfebc108 \
+    --hash=sha256:5cd58670a722bd69a013fd11424f980c7627d97394e4255d88aa953e980061f9
     # via
     #   -r dbt-requirements.in
     #   dbt-postgres
