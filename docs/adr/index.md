@@ -105,3 +105,4 @@ agoranomos is pre-alpha. A record states a decision, and the components it descr
 | [0056](0056-count-roas-by-the-value-of-the-primary-actions.md) | Count ROAS by the value of the primary conversion actions | accepted | 2026-11-26 |
 | [0057](0057-keep-the-default-channel-group-in-the-key-of-the-sessions.md) | Keep the default channel group in the key of the sessions of web analytics | accepted | 2026-11-26 |
 | [0059](0059-upgrade-from-the-previous-minor-release-only.md) | Upgrade from the previous minor release only | accepted | 2026-11-26 |
+| [0060](0060-compare-impressions-and-spend-in-g0a.md) | Compare the impressions and the spend in G0a, and give Google Ads a share of its own | proposed | 2026-12-03 |

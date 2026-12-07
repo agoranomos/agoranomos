@@ -433,8 +433,9 @@ models:
       cost over all its campaigns in a request of its own: the side of the platform of G0a
       (ADR-0035). Money in units, from the micros of the API, and the load of each row. It is empty
       until the first load. report_date, platform and account_id are its key. int_g1_failures
-      compares the statistics of the campaigns of each account and day with them, and holds an
-      account whose campaigns do not add up to them out of the core and the marts, and
+      compares the impressions and cost of the campaigns of each account and day with them, and
+      holds an account whose campaigns do not add up to them, within the share of
+      platform_totals_tolerance, out of the core and the marts, and
       core.platform_totals_daily keeps them. Its tests guard the marts: when one of them fails, dbt
       does not rebuild the models that read this one.
     columns:
