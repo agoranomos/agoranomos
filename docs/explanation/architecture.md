@@ -57,7 +57,7 @@ Solid arrows show how data moves, and dotted arrows show what Airflow runs. Insi
 | Data quality | dbt tests and elementary | Tests from day one, and the result of every model and test of each run in the warehouse; the report of elementary is planned | elementary 0.26 | [0005](../adr/0005-transform-with-dbt-core.md), [0029](../adr/0029-record-the-runs-of-dbt-with-elementary-and-show-them-in-ops.md) |
 | BI | Metabase OSS | Dashboards, metrics, glossary and a built-in MCP server | 0.64 | [0006](../adr/0006-metabase-as-bi.md) |
 | AI access | astro-airflow-mcp | MCP server for Airflow, read-only | 0.9 | [0007](../adr/0007-ai-access-via-mcp-read-only.md), [0030](../adr/0030-ship-three-mcp-servers-in-v0-3-0-with-the-stdio-servers-in-local-mode.md) |
-| | MCP Toolbox for Databases | SQL tools for the warehouse, as a read-only role | 1.18 | [0007](../adr/0007-ai-access-via-mcp-read-only.md), [0030](../adr/0030-ship-three-mcp-servers-in-v0-3-0-with-the-stdio-servers-in-local-mode.md) |
+| | MCP Toolbox for Databases | SQL tools for the warehouse, as a read-only role | 1.19 | [0007](../adr/0007-ai-access-via-mcp-read-only.md), [0030](../adr/0030-ship-three-mcp-servers-in-v0-3-0-with-the-stdio-servers-in-local-mode.md) |
 | | dbt-mcp | Lineage, docs, compile and test on a dev target; planned | 2.10 | [0007](../adr/0007-ai-access-via-mcp-read-only.md) |
 
 ## Load: dlt
