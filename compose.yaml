@@ -60,6 +60,13 @@ x-airflow: &airflow
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    # A task tries a call of the execution API up to 8 times, where Airflow's default is 5, so that
+    # it rides out a restart of the API server. Between two tries it waits a random time from 1
+    # second up to a bound that doubles from 1 second: 5 tries gave up after about 7 seconds on the
+    # Celery stand while a restart of the API server took 15.5 seconds (ADR-0015), and 8 wait from
+    # 7 seconds to about 2 minutes in all, a little over a minute on average. A task whose API
+    # server is really gone fails that much later.
+    AIRFLOW__WORKERS__EXECUTION_API_RETRIES: "8"
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?run ./agoranomos init}@platform-db:5432/airflow
     # Every Airflow container must share these two keys.
     AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY:?run ./agoranomos init}
