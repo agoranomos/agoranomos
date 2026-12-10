@@ -8,6 +8,7 @@ environment of a service holds secrets, and a failed assertion prints what it co
 import http.server
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -103,6 +104,28 @@ def test_every_airflow_service_pauses_a_new_dag(variant):
     for name, service in airflow_services(variant).items():
         value = service["environment"].get("AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION", "true")
         assert str(value).lower() == "true", name
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_every_airflow_service_tries_the_execution_api_eight_times(variant):
+    # 5 tries, Airflow's default, gave up after about 7 seconds on the Celery stand while a restart
+    # of the API server took 15.5 seconds, and the task failed its run (ADR-0015). A number, so a
+    # failed assertion may print it.
+    for name, service in airflow_services(variant).items():
+        value = service["environment"].get("AIRFLOW__WORKERS__EXECUTION_API_RETRIES")
+        assert value == "8", name
+
+
+def test_a_stop_of_the_celery_worker_waits_a_minute_for_its_tasks():
+    # Docker waits 10 seconds by default, which cut short a task of dbt on the Celery stand, and its
+    # run of the transform failed (ADR-0015). Compose renders a duration in the format of Go, such
+    # as 1m0s; the duration is no secret, so a failed assertion may print it.
+    value = rendered("celery")["airflow-worker"].get("stop_grace_period", "")
+    assert value, "the worker has no stop_grace_period"
+    parts = re.findall(r"(\d+(?:\.\d+)?)(h|ms|m|s)", value)
+    assert "".join(number + unit for number, unit in parts) == value, value
+    units = {"h": 3600, "m": 60, "s": 1, "ms": 0.001}
+    assert sum(float(number) * units[unit] for number, unit in parts) == 60, value
 
 
 @pytest.mark.parametrize("variant", VARIANTS)

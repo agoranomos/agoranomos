@@ -141,6 +141,13 @@ services:
     mem_limit: ${AIRFLOW_WORKER_MEMORY:-1536m}
     memswap_limit: ${AIRFLOW_WORKER_MEMORY:-1536m}
     command: ["celery", "worker"]
+    # A stop waits up to a minute for the tasks that run, where Docker's default is 10 seconds:
+    # Celery takes no new task and lets those end (a warm shutdown), and Docker then kills the worker
+    # with the tasks that still run, which the scheduler fails five minutes later, for want of a
+    # heartbeat. With 10 seconds, a task of dbt that needed more was killed on the Celery stand, and
+    # its run of the transform failed (ADR-0015). So a stop, a restart or an up that recreates the
+    # worker takes up to a minute longer while a task runs.
+    stop_grace_period: 60s
     environment:
       <<: [*airflow-celery-environment, *airflow-celery-queue-environment]
       # Lets the Celery worker finish its tasks when it stops (a warm shutdown).
