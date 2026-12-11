@@ -106,6 +106,7 @@ nav = [
     { "ADR-0057: Keep the default channel group in the key of the sessions of web analytics" = "adr/0057-keep-the-default-channel-group-in-the-key-of-the-sessions.md" },
     { "ADR-0059: Upgrade from the previous minor release only" = "adr/0059-upgrade-from-the-previous-minor-release-only.md" },
     { "ADR-0060: Compare the impressions and the spend in G0a, and give Google Ads a share of its own" = "adr/0060-compare-impressions-and-spend-in-g0a.md" },
+    { "ADR-0061: Supersede a part of a record, and keep the rest of it accepted" = "adr/0061-supersede-a-part-of-a-record.md" },
   ] },
 ]
 

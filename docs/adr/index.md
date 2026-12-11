@@ -26,7 +26,7 @@ The `status` in the metadata block of a record is one of these words, written in
 
 ## Accepted records keep their decision
 
-An accepted record keeps its decision. Its status, the implementation status of what it decided (such as an "In place" or "Planned" list), factual corrections and editorial fixes may be edited, and the pull request says which. These edits leave the `date` unchanged: it is the day the decision was made or last changed. A changed decision needs a new ADR that supersedes the old one. The old record keeps its text. Its status becomes `superseded`, and one line under its title points to the new record; nothing else changes. That way the history of why things changed stays readable.
+An accepted record keeps its decision. Its status, the implementation status of what it decided (such as an "In place" or "Planned" list), factual corrections and editorial fixes may be edited, and the pull request says which. These edits leave the `date` unchanged: it is the day the decision was made or last changed. A changed decision needs a new ADR that supersedes the old one. The old record keeps its text. Its status becomes `superseded`, and one line under its title points to the new record; nothing else changes. That way the history of why things changed stays readable. A new record may also supersede a part of an accepted record, which keeps its status `accepted` and gets one line under its title for each such record, `Superseded in part by [ADR-0123](0123-title.md): <the part>, as <why>. The rest of this record stays accepted.` ([ADR-0061](0061-supersede-a-part-of-a-record.md)).
 
 A superseded record starts like this:
 
@@ -106,3 +106,4 @@ agoranomos is pre-alpha. A record states a decision, and the components it descr
 | [0057](0057-keep-the-default-channel-group-in-the-key-of-the-sessions.md) | Keep the default channel group in the key of the sessions of web analytics | accepted | 2026-11-26 |
 | [0059](0059-upgrade-from-the-previous-minor-release-only.md) | Upgrade from the previous minor release only | accepted | 2026-11-26 |
 | [0060](0060-compare-impressions-and-spend-in-g0a.md) | Compare the impressions and the spend in G0a, and give Google Ads a share of its own | accepted | 2026-12-03 |
+| [0061](0061-supersede-a-part-of-a-record.md) | Supersede a part of a record, and keep the rest of it accepted | proposed | 2026-12-11 |
