@@ -28,7 +28,7 @@ In server mode, only the server of Metabase runs, over HTTPS. The server of dbt 
     2. agoranomos sets up no email server, so Metabase shows a temporary password, which the admin passes on.
     3. To let a person build in the collection Workspace above the default level, the admin adds them to the group `agoranomos: Builders`.
 
-## Connect Claude Code, in local mode
+## Connect Claude Code
 
 1. Open Claude Code in the folder of the checkout. Its `.mcp.json` gives Claude Code the servers of the warehouse and of Airflow, and Claude Code asks once whether to use the servers of the project: allow them. Each runs through `./agoranomos mcp` ([Command line](../reference/command-line.md#mcp)).
 2. Register a client for the server of Metabase, whose client ID belongs to each deployment:
@@ -41,6 +41,8 @@ In server mode, only the server of Metabase runs, over HTTPS. The server of dbt 
 
 3. Sign out of Metabase in your browser, or keep a private window ready: the consent page signs the client in with the session that the browser has, and does not say which account that is.
 4. In Claude Code, run `/mcp`, choose `agoranomos-metabase`, and sign in with your account that is not an admin. On the consent page, check that the client is the one that you registered and that it returns to `localhost`, and untick the scopes that your level does not need ([Which scopes to tick](#which-scopes-to-tick)).
+
+On a deployment in server mode, Claude Code reaches the server of Metabase alone, over HTTPS. Run step 2 on the server, and the `claude mcp add` command that it prints, with the address of the site, on the machine of Claude Code. Steps 3 and 4 stay the same.
 
 Claude Code also gets the skills of the project in `.claude/skills/`, which it uses when a request fits, or when you type the name after `/`:
 
@@ -80,16 +82,18 @@ The consent page of Metabase lists the scopes that the client asks for, each of 
 
 | Level of your account | Leave ticked as well |
 |---|---|
-| `answers` | Nothing |
+| `answers` | Nothing. With `agent:content:write`, a client still copies saved questions into your own collection |
 | `explore` | `agent:content:write`, only if the client is to save questions in your own collection |
 | `build` | `agent:content:write` |
 
 Always untick `agent:sql:run`, which this release does not use, and `agent:delivery:write`. `mb:full`, the whole REST API of Metabase, is not offered to a client that `./agoranomos ai connect` registered; never allow a client that asks for it.
 
-A client asks first for the scopes that the MCP server of Metabase lists for itself, which are all five as of Metabase 0.64.9.1 (November 2026; from 0.64.3, [metabase/metabase#84066](https://github.com/metabase/metabase/pull/84066)). So clicking Allow without unticking grants all five, up to the permissions of your account. A client that you authorized under Metabase 0.64.1 keeps the scopes that it got then, which were only those that are always granted unless you ticked more. When Metabase refuses a call that writes, as of October 2026 ([ADR-0031](../adr/0031-register-and-revoke-the-oauth-clients-of-metabase-with-the-script.md)):
+A client asks first for the scopes that the MCP server of Metabase lists for itself, which are all five as of Metabase 0.64.9.1 (November 2026; from 0.64.3, [metabase/metabase#84066](https://github.com/metabase/metabase/pull/84066)). So clicking Authorize without unticking grants all five, up to the permissions of your account. A client that you authorized under Metabase 0.64.1 keeps the scopes that it got then, which were only those that are always granted unless you ticked more. When a call needs a scope that the client was not granted, as of December 2026 (Claude Code 2.1.236, Metabase 0.64.9.1):
 
-- **Claude Code** may say that its token has expired. Run `/mcp`, choose `agoranomos-metabase` and Re-authenticate: the consent page then also offers `agent:content:write`.
-- **The Claude apps** say to reconnect the connector. Under Metabase 0.64.1 reconnecting asked for the same scopes again; with 0.64.9.1 it asks for all five, which agoranomos has not checked with the apps yet.
+- **Claude Code** says that `agoranomos-metabase` needs additional permissions, names the scopes that it would ask for, and suggests `/mcp`. If the refused call was a save and your level saves, run `/mcp`, choose `agoranomos-metabase`, Re-authenticate, and leave `agent:content:write` ticked.
+- **The Claude apps** say that the connector requires additional permissions and that you reconnect it from its settings, which shows the consent page again.
+
+Until you do, the client keeps its scopes, and its other calls work. After a client tries SQL, both ask in the same way, as the call needs `agent:sql:run`. Do not grant it: no level of this release runs SQL that a client writes, and Metabase refuses it even with the scope.
 
 The permissions of your account are the limit, whatever you tick: a scope is a hint, and Metabase refuses a call beyond your permissions however the client asks. That is why an admin does not connect a client: an admin account has every permission.
 
@@ -122,5 +126,6 @@ Each answer is as good as the definitions behind it, which [The data model](../r
 
 - **`./agoranomos mcp` refuses.** It says why: server mode, a switch that is off, or the container `ai` not running. `./agoranomos ai` shows the switches.
 - **`mcp.sh: no such file or directory`.** The container `ai` mounts the folder `ai/` of the checkout. When that folder is deleted and created again, as a switch between git branches can do, the container keeps the old one. Run `./agoranomos down` and `./agoranomos up`.
-- **A call is refused for lack of permission.** That is the level of the account. An admin adds the person to the group of a higher level, up to the level of the deployment.
+- **After you authorize Claude Code, the browser cannot reach `localhost`.** Claude Code waits only a few minutes for you to authorize it, then stops listening on `localhost` (Claude Code 2.1.236, December 2026). Run `/mcp` again, and authorize it at once.
+- **A call is refused for lack of permission.** Metabase may word it as a collection or a question not found, even one that the account can read. That is the level of the account. An admin adds the person to the group of a higher level, up to the level of the deployment.
 - **The warehouse server stops a query.** A statement stops after a minute, and `ai_reader` reads only the views of `marts`. Ask for less: a shorter period, sums instead of rows.
