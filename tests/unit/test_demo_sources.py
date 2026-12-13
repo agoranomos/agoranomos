@@ -3,9 +3,8 @@
 dlt is in the Airflow image and not in the development environment, so the module is imported
 with a stand-in for dlt that loads nothing: it records the resources that the module makes, with
 their hints, the pipelines and their runs, and answers the questions of the module whether a
-dataset holds a load, what its whole loads recorded in _agoranomos_loads, and whether a release
-before v0.5 loaded it, and records the tables that a load drops. The stack tests load with dlt
-itself."""
+dataset holds a load and what its whole loads recorded in _agoranomos_loads. The stack tests load
+with dlt itself."""
 
 import importlib
 import os
@@ -39,24 +38,9 @@ class StandInClient:
     def make_qualified_table_name(self, name):
         return f'"{self.pipeline.options["dataset_name"]}"."{name}"'
 
-    @contextmanager
-    def begin_transaction(self):
-        self.pipeline.transactions += 1
-        yield
-
     def execute_sql(self, sql, *args):
         pipeline = self.pipeline
         pipeline.queries.append((sql, args) if args else sql)
-        if sql.startswith("SELECT count(*) FROM pg_catalog.pg_tables"):
-            # Whether the dataset holds the journal of the releases before v0.5.
-            return [(int(pipeline.earlier),)]
-        if sql.startswith("SELECT format('DROP TABLE"):
-            schemas = ", ".join(args)
-            return [(f"DROP TABLE IF EXISTS {schemas}.<table {n}> CASCADE",) for n in range(3)]
-        if sql.startswith("DROP TABLE"):
-            pipeline.dropped.append(sql)
-            pipeline.earlier, pipeline.loads, pipeline.reloads = False, None, None
-            return None
         if "to_jsonb(j)" in sql or sql.startswith("SELECT count(*) FROM core.loads"):
             # How many loads of the history of the rates wait for the core (rates.waiting_sql).
             return [(pipeline.waiting,)]
@@ -67,14 +51,12 @@ class StandInClient:
 
 
 class StandInPipeline:
-    def __init__(self, options, loads, reloads, earlier):
+    def __init__(self, options, loads, reloads):
         self.options, self.loads, self.queries, self.runs = options, loads, [], []
         self.dataset_name = options["dataset_name"]
         self.formats, self.contracts = [], []
         # The rows of SELECT account_id, max(as_of), max(window_to) ... GROUP BY account_id.
         self.reloads = reloads
-        # Whether a release before v0.5 loaded the dataset, and what a load dropped of it.
-        self.earlier, self.dropped, self.transactions = earlier, [], 0
         self.last_trace = None
         self.waiting = 0
 
@@ -121,10 +103,10 @@ def resource(data, name, **hints):
 def sources(monkeypatch):
     """The module with a stand-in for dlt, the pipelines that it makes, and how many loads each
     dataset holds (None: no table _dlt_loads yet), with what the whole loads of each dataset
-    recorded of each account in "reloads", by dataset (none: no table _agoranomos_loads yet), the
-    datasets that a release before v0.5 loaded in "earlier", and what the core says of its rates
-    in "core", as rates.read_core reads it as transformer (None: no view yet)."""
-    pipelines, loads = [], {"value": None, "reloads": {}, "earlier": set(), "core": None}
+    recorded of each account in "reloads", by dataset (none: no table _agoranomos_loads yet), and
+    what the core says of its rates in "core", as rates.read_core reads it as transformer (None: no
+    view yet)."""
+    pipelines, loads = [], {"value": None, "reloads": {}, "core": None}
     dlt = types.ModuleType("dlt")
     dlt.resource = resource
     dlt.mark = types.SimpleNamespace(materialize_table_schema=lambda: MARKER)
@@ -134,7 +116,6 @@ def sources(monkeypatch):
                 options,
                 loads["value"],
                 loads["reloads"].get(options["dataset_name"]),
-                options["dataset_name"] in loads["earlier"],
             )
         )
         or pipelines[-1]
@@ -293,8 +274,6 @@ def test_the_history_loads_every_table_in_one_run(sources):
         row = recorded[account.account_id]
         assert row["window_from"] == common.history_first_day(NOW, account.time_zone)
         assert row["window_to"] == common.last_final_day(NOW, account.time_zone)
-    # A new dataset: nothing to drop.
-    assert not pipeline.dropped
 
 
 @pytest.mark.parametrize("done", [None, 0, 3])
@@ -793,46 +772,6 @@ def test_whether_a_load_is_due_depends_on_the_day_of_each_account(sources):
     assert module.due(late) is True
 
 
-def test_a_dataset_of_a_release_before_v0_5_is_dropped_and_loaded_again(sources, caplog):
-    # A release before v0.5 merged the days of each load in place and kept _agoranomos_reloads: a
-    # row of a fact carries the id of the load that last wrote it, which staging cannot read by
-    # load. The load drops every table of the dataset and of its staging dataset, in one
-    # transaction, as their owner, and loads the history, as into a new dataset.
-    module, pipelines, loads = sources
-    from agoranomos_pipelines.demo import common, search
-
-    caplog.set_level("INFO")
-    loads["earlier"].add("raw_demo_search")
-    loaded(loads, "demo_search", 0)
-    assert module.last_loads("demo_search") is None
-    assert module.behind("demo_search", NOW) == ["4170000011", "4170000012"]
-    module.load_daily("demo_search", NOW)
-    pipeline = pipelines[-1]
-    [listing] = [q for q in pipeline.queries if isinstance(q, tuple) and "format" in q[0]]
-    assert listing == (
-        "SELECT format('DROP TABLE IF EXISTS %%I.%%I CASCADE', schemaname, tablename) "
-        "FROM pg_catalog.pg_tables WHERE schemaname IN (%s, %s) ORDER BY 1",
-        ("raw_demo_search", "raw_demo_search_staging"),
-    )
-    assert len(pipeline.dropped) == 3
-    assert pipeline.transactions == 1
-    dropped = "raw_demo_search was loaded by a release before v0.5: dropped its 3 tables"
-    assert dropped in caplog.text
-    assert len(pipeline.runs) == 1
-    for account in search.accounts():
-        window = recorded_windows(module, pipelines)[account.account_id]
-        assert window[0] == common.history_first_day(NOW, account.time_zone)
-
-
-def test_a_dataset_of_this_release_is_never_dropped(sources):
-    module, pipelines, loads = sources
-    loaded(loads, "demo_search", 1)
-    module.load_daily("demo_search", NOW)
-    module.load_history("demo_search", NOW)
-    assert not any(pipeline.dropped for pipeline in pipelines)
-    assert not any(pipeline.transactions for pipeline in pipelines)
-
-
 def intraday_run(module, pipelines):
     """The rows of each table of the run of the last load of the current day, and the journal of
     each account in it."""
@@ -956,12 +895,6 @@ def test_the_short_cycle_waits_for_the_first_whole_load_of_an_account(sources, c
     rows, journal = intraday_run(module, pipelines)
     assert set(journal) == {"4170000011"}
     assert {row["customer"]["id"] for row in rows["campaign_stats"]} == {"4170000011"}
-    # A dataset that a release before v0.5 loaded waits for the daily load, which starts over.
-    runs = sum(len(pipeline.runs) for pipeline in pipelines)
-    loads["earlier"].add("raw_demo_search")
-    assert module.load_intraday(NOW) is None
-    assert sum(len(pipeline.runs) for pipeline in pipelines) == runs
-    assert not any(pipeline.dropped for pipeline in pipelines)
 
 
 def test_the_short_cycle_goes_by_copy_as_loader_and_logs_no_secret(sources, caplog):

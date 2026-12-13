@@ -6465,14 +6465,15 @@ def psql_sql(cli):
         ("", list(MIGRATIONS)),
         (APPLIED_TWO, ["0003_add_a_column"]),
     ],
-    ids=["a warehouse of v0.4.x", "one waits"],
+    ids=["none applied", "one waits"],
 )
 def test_up_takes_a_backup_before_db_init_applies_the_migrations_that_wait(
     cli, tmp_path, ops, rows, waiting
 ):
-    # A warehouse of v0.4.x has no core.schema_migrations, so every migration of the checkout
-    # waits. The backup is taken as ./agoranomos backup takes it: in the running backup service of
-    # the ops profile, or in a container of its own; and before the stack, with db-init, starts.
+    # A warehouse without core.schema_migrations has applied none, so every migration of the
+    # checkout waits. The backup is taken as ./agoranomos backup takes it: in the running backup
+    # service of the ops profile, or in a container of its own; and before the stack, with
+    # db-init, starts.
     if ops:
         ops_env(cli)
         fake = the_running_service(cli, tmp_path)

@@ -76,11 +76,8 @@ TEXT, DATE, TIMESTAMP = {"data_type": "text"}, {"data_type": "date"}, {"data_typ
 # it, takes window. A load of the kind window or history is whole, as it takes whole days; one of
 # the kind intraday takes days still in progress, so no watermark counts it. A load is
 # whole once _dlt_loads has its row with status 0, which dlt writes after the last table of the
-# load. The journal of the releases before v0.5, _agoranomos_reloads, went with their merges: a
-# dataset that holds it was loaded in their shape (OLD_JOURNAL). dlt writes a timestamp as a
-# timestamp with time zone in PostgreSQL.
+# load. dlt writes a timestamp as a timestamp with time zone in PostgreSQL.
 LOADS = "_agoranomos_loads"
-OLD_JOURNAL = "_agoranomos_reloads"
 LOAD_HINTS = {
     "write_disposition": APPEND,
     "columns": {

@@ -22,11 +22,8 @@ moves into agoranomos as Demo once, after every item in it that the demo does no
 the root, and its dashboard and questions become those of the advertising.
 
 Each step looks at the current state first. A start that finds a successful run of the history and
-a successful run of the transform after it, of agoranomos_transform or of the DAG that it was until
-v0.7.0, agoranomos_demo_transform, does not run the pipeline again and leaves the pause state of
-both DAGs as it is, unless the raw tables of the demo are in the shape of a release before
-v0.5, which merged the days of each load in place: then it runs the history again, whose loads drop
-those tables and load them anew, each load under its own id (ADR-0038). A start that finds a run of
+a successful run of the transform after it does not run the pipeline again and leaves the pause
+state of both DAGs as it is. A start that finds a run of
 the daily load, or of the short cycle, leaves the pause state of that DAG as it is too. The content
 of Metabase is found by the entity IDs that Metabase gave it, in the registry of the content, never
 by name, but for the one move of the collection of an earlier release.
@@ -73,11 +70,6 @@ from metabase_init import (
 
 LOAD_DAG = "agoranomos_demo_history"
 TRANSFORM_DAG = "agoranomos_transform"
-# The transform until v0.7.0, whose runs Airflow keeps after the update, stale and paused: a
-# successful run of it after the history counts as one of the transform, so that the update does
-# not run the history again. On a stack that never ran a release before v0.7.0, Airflow does not
-# know it and answers 404. v0.8.0, which updates from v0.7 only (ADR-0059), can leave it out.
-EARLIER_TRANSFORM_DAG = "agoranomos_demo_transform"
 DAILY_DAG = "agoranomos_demo_daily"
 INTRADAY_DAG = "agoranomos_demo_intraday"
 # The transform runs when each platform of the demo has loaded since its last run: it waits for
@@ -150,17 +142,6 @@ RAN_BEFORE_HINT = (
     f"volume: trigger {LOAD_DAG} in Airflow, and the transform that follows it builds them again"
 )
 RAN_NOW_HINT = f"see the last run of {TRANSFORM_DAG} in Airflow"
-# The schemas of the demo that a release before v0.5 loaded, as the warehouse lists them through the
-# read-only connection of Metabase: those that hold the journal of those releases,
-# _agoranomos_reloads, which each of their loads wrote from v0.2.0 on, and which the loads of this
-# release do not (airflow/dags/agoranomos_pipelines/loads.py). The catalog of PostgreSQL shows the
-# names of the tables to every role, so metabase_reader reads them with no right on the schemas.
-EARLIER_DEMO = (
-    "SELECT n.nspname FROM pg_catalog.pg_class AS c "
-    "JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace "
-    "WHERE c.relname = '_agoranomos_reloads' AND n.nspname LIKE 'raw\\_demo\\_%' "
-    "ORDER BY n.nspname"
-)
 
 
 # The filters of the questions, by the names of their template tags: their display names, the type
@@ -578,17 +559,6 @@ def count_runs(airflow: Airflow, dag_id: str, *states: str, since: str | None = 
     return airflow.call("GET", runs_path(dag_id, states, since))["total_entries"]
 
 
-def transform_succeeded(airflow: Airflow, since: str) -> bool:
-    """Whether a run of the transform whose run_after is not before since has succeeded, of
-    agoranomos_transform or of the DAG that it was until v0.7.0 (EARLIER_TRANSFORM_DAG)."""
-    if count_runs(airflow, TRANSFORM_DAG, "success", since=since):
-        return True
-    earlier = airflow.call(
-        "GET", runs_path(EARLIER_TRANSFORM_DAG, ("success",), since), missing_ok=True
-    )
-    return bool(earlier and earlier["total_entries"])
-
-
 def newest_run(airflow: Airflow, dag_id: str, *states: str) -> dict[str, Any] | None:
     page = airflow.call("GET", runs_path(dag_id, states, None))["dag_runs"]
     return page[0] if page else None
@@ -685,25 +655,26 @@ def parse_the_transform_again(airflow: Airflow, deadline: Deadline) -> None:
     )
 
 
-def run_demo_pipeline(airflow: Airflow, deadline: Deadline, again: bool = False) -> bool:
+def run_demo_pipeline(airflow: Airflow, deadline: Deadline) -> bool:
     """Run the demo pipeline, unless the history has succeeded and a run of the transform has
-    succeeded after it and the history need not run again (again); True if it ran.
+    succeeded after it; True if it ran.
 
     A start that finds them changes nothing in Airflow, so a pause that a person made stays. A
     deployment of v0.1 has a transform that succeeded and no history, so its first start of this
     release runs both; a history with no good transform after it, as after a failed critical test,
-    runs again, which replaces the same days; and so does one whose tables a release before v0.5
-    loaded (again), as its runs in Airflow say nothing of that. Otherwise it unpauses both DAGs and
+    runs again, which replaces the same days. Otherwise it unpauses both DAGs and
     waits until the transform is idle before the history: with max_active_runs=1, Airflow defers
     the run that the assets start while another run of the transform is queued or running, the
     deferred run consumes only the events up to the one that queued it, and an event that comes in
     between starts no run of its own. A transform that succeeds while the job waits, after a
     history that had succeeded, as when an earlier start ran out of time during it, counts, and
-    the history does not run again, unless it must (again). A history that is queued or running
-    already is waited for, and not started again.
+    the history does not run again. A history that is queued or running already is waited for, and
+    not started again.
     """
-    history = None if again else newest_run(airflow, LOAD_DAG, "success")
-    if history is not None and transform_succeeded(airflow, history["run_after"]):
+    history = newest_run(airflow, LOAD_DAG, "success")
+    if history is not None and count_runs(
+        airflow, TRANSFORM_DAG, "success", since=history["run_after"]
+    ):
         return False
     for dag_id in (LOAD_DAG, TRANSFORM_DAG):
         airflow.call("PATCH", f"/api/v2/dags/{dag_id}", {"is_paused": False})
@@ -713,7 +684,9 @@ def run_demo_pipeline(airflow: Airflow, deadline: Deadline, again: bool = False)
         f"the DAG {TRANSFORM_DAG} did not finish its earlier runs",
         "see it in Airflow",
     )
-    if history is not None and transform_succeeded(airflow, history["run_after"]):
+    if history is not None and count_runs(
+        airflow, TRANSFORM_DAG, "success", since=history["run_after"]
+    ):
         return True
     load = newest_run(airflow, LOAD_DAG, "queued", "running")
     if load is None:
@@ -724,30 +697,6 @@ def run_demo_pipeline(airflow: Airflow, deadline: Deadline, again: bool = False)
         raise SetupError(f"the DAG {LOAD_DAG} failed: see it in Airflow")
     wait_for_transform(airflow, load["start_date"], deadline)
     return True
-
-
-def earlier_demo(metabase: Metabase, database_id: int) -> list[str]:
-    """The schemas of the demo whose tables a release before v0.5 loaded (EARLIER_DEMO), as the
-    warehouse lists them through the connection of Metabase: none on a new warehouse, and none once
-    the history has loaded them again."""
-    answer = metabase.call(
-        "POST",
-        "/api/dataset",
-        {"database": database_id, "type": "native", "native": {"query": EARLIER_DEMO}},
-    )
-    if not isinstance(answer, dict) or answer.get("status") != "completed":
-        raise SetupError(
-            "Metabase could not list the tables of the demo in the warehouse: see ./agoranomos "
-            "logs metabase"
-        )
-    found = []
-    for row in answer["data"]["rows"]:
-        # A row is [schema]. One of another shape is an answer of an unexpected shape, which the
-        # job ends in one line that names this function, as it ends a KeyError.
-        if not isinstance(row, list) or len(row) != 1 or not isinstance(row[0], str):
-            raise TypeError("a row of the schemas of the demo is not one name")
-        found.append(row[0])
-    return found
 
 
 def start_daily_load(airflow: Airflow) -> bool:
@@ -1191,15 +1140,8 @@ def main(env: Mapping[str, str] | None = None) -> int:
             raise SetupError(
                 "Metabase has no connection to the warehouse: see ./agoranomos logs metabase-init"
             )
-        # Asked before the pipeline, which the answer decides.
-        earlier = earlier_demo(metabase, database["id"])
-        if earlier:
-            log(
-                f"{', '.join(earlier)}: the demo as a release before v0.5 loaded it; the history "
-                "loads it again, each load under its own id"
-            )
         server, hint = "Airflow", Airflow.logs_hint
-        ran = run_demo_pipeline(airflow, deadline, again=bool(earlier))
+        ran = run_demo_pipeline(airflow, deadline)
         if start_daily_load(airflow):
             log(f"unpaused {DAILY_DAG}, which loads the new days of the demo every day")
         if config.short_cycle and start_intraday_load(airflow):
