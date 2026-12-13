@@ -500,6 +500,10 @@ models:
       whole load replaces it. Partitioned by month of report_date; a month that ended before the
       window of restatements is frozen (the trigger freeze_the_months_before_the_window).
     data_tests:
+      # ADR-0038, ADR-0062: the table is still the partitioned one of the migration.
+      - partitioned:
+          config:
+            tags: [critical]
       - few_without_a_dimension:
           arguments:
             columns: [account_sk, campaign_id]
@@ -591,6 +595,10 @@ models:
       month that ended before the window of restatements is frozen (the trigger
       freeze_the_months_before_the_window).
     data_tests:
+      # ADR-0038, ADR-0062: the table is still the partitioned one of the migration.
+      - partitioned:
+          config:
+            tags: [critical]
       - few_without_a_dimension:
           arguments:
             columns: [account_sk, ad_group_id]
@@ -679,6 +687,10 @@ models:
       ended before the window of restatements is frozen (the trigger
       freeze_the_months_before_the_window).
     data_tests:
+      # ADR-0038, ADR-0062: the table is still the partitioned one of the migration.
+      - partitioned:
+          config:
+            tags: [critical]
       - few_without_a_dimension:
           arguments:
             columns: [account_sk, ad_group_id, ad_id]
@@ -769,6 +781,10 @@ models:
       report_date are its key. Partitioned by month of report_date; a month that ended before the
       window of restatements is frozen (the trigger freeze_the_months_before_the_window).
     data_tests:
+      # ADR-0038, ADR-0062: the table is still the partitioned one of the migration.
+      - partitioned:
+          config:
+            tags: [critical]
       - few_without_a_dimension:
           arguments:
             columns: [account_sk, campaign_id]
@@ -859,6 +875,11 @@ models:
       session_campaign_id, session_default_channel_group and report_date are its key, compared
       byte by byte. Partitioned by month of report_date; a month that ended before the
       window of restatements is frozen (the trigger freeze_the_months_before_the_window).
+    data_tests:
+      # ADR-0038, ADR-0062: the table is still the partitioned one of the migration.
+      - partitioned:
+          config:
+            tags: [critical]
     columns:
       - name: account_sk
         description: >-
