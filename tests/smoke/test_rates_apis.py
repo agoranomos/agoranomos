@@ -31,11 +31,13 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from agoranomos_pipelines import bank_of_italy, ecb, nbk
 from dlt.common.normalizers.naming.snake_case import NamingConvention
+from requests import HTTPError
 
 # A rate, as the shape macros cast it: a decimal number.
 NUMBER = re.compile(r"^[0-9]+(\.[0-9]+)?$")
@@ -56,6 +58,23 @@ def columns(row: dict[str, object]) -> set[str]:
     return {naming.normalize_identifier(key) for key in row}
 
 
+@contextmanager
+def answer_shown() -> Iterator[None]:
+    """Fail on an answer with an error status, which the client of dlt raises after its retries,
+    with the status, the server and the start of the body of the answer, so that the log of the
+    run shows what the source answered."""
+    try:
+        yield
+    except HTTPError as error:
+        response = error.response
+        if response is None:
+            raise
+        pytest.fail(
+            f"{response.status_code} {response.reason} from {response.url}, "
+            f"server {response.headers.get('Server')!r}: {response.text[:500]!r}"
+        )
+
+
 def first_with_rows(
     days: list[date], ask: Callable[[date], list[dict]], pace: float
 ) -> tuple[date, list[dict]]:
@@ -66,7 +85,8 @@ def first_with_rows(
         if started is not None:
             time.sleep(max(0.0, pace - (time.monotonic() - started)))
         started = time.monotonic()
-        found = ask(day)
+        with answer_shown():
+            found = ask(day)
         if found:
             return day, found
     pytest.fail(f"No rates for any of the days {days[-1]} to {days[0]}")
@@ -82,7 +102,8 @@ def test_the_ecb_answers_its_csv_of_the_rates_of_the_euro() -> None:
     last = ecb.yesterday(now)
     first = last - timedelta(days=DAYS_BACK - 1)
     # One request for the days to yesterday in Frankfurt, as a daily load asks.
-    found = list(ecb.rows(ecb.fetch(first, last)))
+    with answer_shown():
+        found = list(ecb.rows(ecb.fetch(first, last)))
     assert found, f"The ECB has no rate from {first} to {last}"
     assert all(columns(row) == set(ecb.HINTS["columns"]) for row in found), found[0]
     days = {row["TIME_PERIOD"] for row in found}
