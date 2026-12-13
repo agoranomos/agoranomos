@@ -58,7 +58,7 @@ def listed_in_workflow() -> dict[str, set[str]]:
         name = f"ai-setting ({level})"
         assert found.setdefault(name, names) == names, f"the steps of {name} list other conditions"
     assert "AGORANOMOS_STACK_CONDITIONS" not in job("ai-setting").split("steps:", 1)[0]
-    for name in ("local", "no-demo", "server"):
+    for name in ("local", "no-demo", "server", "server-no-demo"):
         [value] = re.findall(r"^      AGORANOMOS_STACK_CONDITIONS: (.*)$", job(name), re.MULTILINE)
         expressions = re.findall(
             r"\$\{\{ matrix\.variant == '(\w+)' && '([\w-]+)' \|\| '' }}", value
@@ -102,6 +102,7 @@ ENVS = {
     "local (celery)": (PROFILES, "celery", EXAMPLE),
     "no-demo": ({"core"}, "local", EXAMPLE),
     "server": ((PROFILES - {"ai"}) | {"server", "ops"}, "local", SERVER_SETTINGS),
+    "server-no-demo": ({"core", "server", "ops"}, "local", SERVER_SETTINGS),
     "ai-setting (off)": (PROFILES, "local", AI_OFF_SETTINGS),
     "ai-setting (answers)": (PROFILES, "local", AI_ANSWERS_SETTINGS),
 }
@@ -290,7 +291,8 @@ def test_a_run_with_the_conditions_of_a_job_fails_a_skip_that_they_do_not_explai
     assert result.returncode == 1
     assert "AGORANOMOS_STACK_CONDITIONS: a skip passes only for no-ops opt-in" in result.stdout
     assert "an unexpected skip: [no-transform-yet] no run of the transform" in result.stdout
-    assert "its condition no-demo is not one of them: the jobs ['no-demo'] list it" in result.stdout
+    jobs = "['no-demo', 'server-no-demo']"
+    assert f"its condition no-demo is not one of them: the jobs {jobs} list it" in result.stdout
     assert "it names no condition" in result.stdout
 
 

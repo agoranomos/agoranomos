@@ -17,6 +17,25 @@ name: Stack
 # the transform of test_dbt_metadata.py and starts the stack again, the start after the first run
 # of the transform that a deployment has, before the stack tests, which it runs with -m "not demo":
 # the tests that need the demo carry the mark demo (pyproject.toml), and skip without it.
+# The job server-no-demo does the same in server mode, with COMPOSE_PROFILES=core,server,ops, on
+# arm64, the architecture of the reference server of the project, a Hetzner CAX21, with the
+# LocalExecutor, the variant of a server of 8 GB (ADR-0022): the shape of a production
+# installation, with a real source in place of the demo, the proxy in front of Metabase and the
+# backup service of the ops profile (#532). After its stack tests it runs the round trip of a
+# backup of the job server, with ./agoranomos restore on empty volumes, as after the loss of a
+# server, and then the tests of the stack that the restore started. Until 14 December 2026 server
+# mode, the ops profile and the restore ran with the demo only.
+# The combinations that get a job (#532, 14 December 2026): the jobs with the demo run every mode,
+# architecture and variant, but server mode with the CeleryExecutor; the two jobs without the demo
+# run each mode and each architecture once, with the LocalExecutor. No job here runs server mode
+# with the CeleryExecutor, nor the CeleryExecutor without the demo: the variant changes the
+# services that run the tasks, which the proxy, the backups and the data do not touch, and the
+# tests whose result depends on it run with the demo in local mode on both architectures. The
+# Upgrade workflow starts server mode with the CeleryExecutor every week, and upgrades it from the
+# previous release (upgrade.yml). What no job of CI checks: the certificate of Let's Encrypt
+# through ACME, which stays checked by hand on a real server, as on 11 October 2026 (ADR-0019). A
+# runner has no public name and no port that Let's Encrypt can reach for its challenge, so the
+# jobs of server mode run with AGORANOMOS_TLS=internal.
 # These jobs run the AI settings of .env.example in local mode: the level of AI access in Metabase
 # build, the default level explore, its MCP server on, the SQL that a client writes off, and the
 # MCP servers of the warehouse and of Airflow on; server mode turns the last two off, as init
@@ -30,7 +49,7 @@ name: Stack
 # with the container ai running among them. The level build-sql, with the SQL of a client on, is
 # not offered yet (#433). The job starts on a pull request that changes the stack, every week and
 # by hand, and not on a push to main: its run of a pull request runs every test that it has, as
-# main would again, and a run on main would be the 20th job at the same time, the limit below.
+# main would again, and a run on main would be the 21st job at the same time, past the limit below.
 # Each job lists in AGORANOMOS_STACK_CONDITIONS the conditions that hold in it, such as no-demo or
 # local-mode: a stack test that skips for another condition, or for none, fails, so that a
 # regression that turns a test into a skip fails its job (tests/stack/skips.py, #529). The job
@@ -41,14 +60,18 @@ name: Stack
 # combinations, with --part 0, runs the group of its combination and the files whose result can
 # differ by combination, which with the job no-demo are 7 jobs. A push to main, the weekly run and
 # a manual one run every file in every combination: three jobs for each combination, each of a part
-# of two groups, with --part 1 to 3, 12 jobs of local mode and 6 of server mode, which with the job
-# no-demo are 19 jobs at the same time, and with the job ai-setting 8 on a pull request and 20 in
-# the weekly and a manual run. The job no-demo, which has no demo to load and transform,
-# runs every file. Until 18 November 2026 a pull request ran the 19 jobs too, and so every file in
-# each of the six combinations. The organization is on GitHub Free, which runs at most 20 jobs on
-# GitHub-hosted runners at the same time (the limits of GitHub Actions on docs.github.com, read on
-# 13 November 2026), so the jobs of a run wait for a runner while those of another run of the
-# stack, or of CI, hold them.
+# of two groups, with --part 1 to 3, 12 jobs of local mode and 6 of server mode, which with the jobs
+# no-demo and server-no-demo are 20 jobs at the same time, and with the job ai-setting 8 on a pull
+# request and 21 in the weekly and a manual run, of which one waits for a runner. The jobs without
+# the demo, which have no demo to load and transform, run every file. The job server-no-demo starts
+# on a push to main, every week and by hand, and not on a pull request: there the job no-demo runs
+# every file without the demo, and the jobs of server mode the tests of the proxy and the backups
+# and the round trip of a backup, so it would run each of its files once more, which ADR-0052
+# leaves to main. Until 18 November 2026 a pull request ran the 19 jobs of that time too, and so
+# every file in each of the six combinations. The organization is on GitHub Free, which runs at
+# most 20 jobs on GitHub-hosted runners at the same time (the limits of GitHub Actions on
+# docs.github.com, read on 13 November 2026), so the jobs of a run wait for a runner while those
+# of another run of the stack, or of CI, hold them.
 # The workflow runs on a pull request, where the jobs start when it changes the stack,
 # on a push to main that does, every week, which catches what changes around the repository, such
 # as the images of the runners, and by hand. The job passed is a required check of main: it reports
@@ -494,6 +517,120 @@ jobs:
           path: stack-logs.txt
           retention-days: 3
 
+  server-no-demo:
+    name: Server mode (arm64, local, no demo)
+    needs: changes
+    # Not on a pull request, as the comment at the top says.
+    if: ${{ needs.changes.outputs.stack == 'true' && github.event_name != 'pull_request' }}
+    # arm64, as the reference server of the project, a Hetzner CAX21; the job no-demo has amd64.
+    runs-on: ubuntu-24.04-arm
+    # The steps of the job no-demo, which took 41 to 43 minutes, with the build of the image of
+    # Caddy, the tests of server mode and the round trip of a backup of the job server, about 3
+    # minutes. An estimate until the runs of this job measure it (14 December 2026).
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      # renovate: datasource=github-releases depName=docker/compose
+      COMPOSE_VERSION: v5.8.1
+      # The conditions of the job that explain a skip, as in the job local.
+      AGORANOMOS_STACK_CONDITIONS: ai-access-on airflow-mcp-off local-executor no-ai-profile no-demo opt-in warehouse-mcp-off
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a # v2.4.0
+        with:
+          version: ${{ env.COMPOSE_VERSION }}
+          cache-binary: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+      - run: uv sync --locked
+      # As in the job server: agoranomos.localhost, with a certificate of the own authority of Caddy.
+      - name: Set up .env for server mode
+        run: |
+          ./agoranomos init --server agoranomos.localhost
+          sed -i 's|^AGORANOMOS_TLS=.*|AGORANOMOS_TLS=internal|' .env
+          grep -qx 'AGORANOMOS_TLS=internal' .env
+          grep -qx 'AGORANOMOS_SITE_URL=https://agoranomos.localhost' .env
+      # The profiles that init --server leaves, core, demo, server and ops, without the demo, as a
+      # deployment with a real source on a server has them.
+      - name: Leave the demo out
+        run: |
+          grep -qx 'COMPOSE_PROFILES=core,demo,server,ops' .env
+          sed -i 's|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=core,server,ops|' .env
+          grep -qx 'COMPOSE_PROFILES=core,server,ops' .env
+      # The alerts of the stack (ADR-0045) go to a local address of the JSON service of Apprise,
+      # where tests/stack/test_alerts.py starts a receiver in the containers of Airflow; while none
+      # listens, a send fails at once and nothing leaves the runner.
+      - name: Send the alerts to a local address
+        run: echo 'AGORANOMOS_ALERT_URLS=json://127.0.0.1:8925/stack-tests' >> .env
+      - name: Put a test DAG into the extensions folder
+        run: |
+          mkdir -p extensions/dags
+          cp tests/stack/fixtures/ci_extension_check.py extensions/dags/
+      - name: Free disk space on the runner
+        run: |
+          df -h /var/lib/docker
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /var/lib/docker
+      - name: Pull the images
+        run: docker compose pull --quiet --ignore-buildable
+      - name: Start the stack
+        run: ./agoranomos up
+      # As in the job no-demo: the empty model, and the start after the first run of the transform.
+      - name: Build the empty model
+        run: uv run pytest tests/stack/test_dbt_metadata.py -v -m transform
+      - name: Start again (the marts are new)
+        run: ./agoranomos up
+      - name: Stack tests
+        env:
+          TITLE: Server mode (arm64, local, no demo), the stack tests
+        run: uv run python scripts/memory_report.py --title "$TITLE" --output "$GITHUB_STEP_SUMMARY" -- uv run pytest tests/stack -v -m "not demo"
+      - name: Start again (nothing changes)
+        run: |
+          sha256sum .env > env.sha256
+          docker compose ps --quiet --status running | sort > containers-before.txt
+          ./agoranomos up
+          sha256sum --check env.sha256
+          docker compose ps --quiet --status running | sort > containers-after.txt
+          diff containers-before.txt containers-after.txt
+          uv run pytest tests/stack -v -m "not demo and not transform"
+      # The round trip of a backup of the job server, here on a warehouse with the empty model and
+      # no data of the demo: the backup service of the ops profile, a refused restore of a damaged
+      # backup, a restore of Metabase into the running stack, and ./agoranomos restore on empty
+      # volumes, as after the loss of a server. Then the stack that the restore started: every
+      # service healthy and every one-shot job done, and the site behind the proxy.
+      - name: Back up, restore into the running stack, remove the volumes, and restore
+        env:
+          AGORANOMOS_ROUNDTRIP_FILE: ${{ runner.temp }}/roundtrip.json
+          LIVE: Server mode without the demo, a restore of Metabase into the running stack
+          EMPTY: Server mode without the demo, a restore on empty volumes
+        run: |
+          AGORANOMOS_RESTORE_TESTS=1 uv run pytest tests/stack/test_backup.py -v -k refuses_a_damaged_backup
+          AGORANOMOS_ROUNDTRIP=before uv run pytest tests/stack/test_backup_roundtrip.py -v
+          AGORANOMOS_ROUNDTRIP=live uv run python scripts/memory_report.py --title "$LIVE" --output "$GITHUB_STEP_SUMMARY" -- uv run pytest tests/stack/test_backup_roundtrip.py -v
+          uv run pytest tests/stack/test_server.py -v -k "not longer_than_a_minute"
+          docker compose down --volumes --remove-orphans
+          backup=$(uv run python -c 'import json, os; print(json.load(open(os.environ["AGORANOMOS_ROUNDTRIP_FILE"]))["backup"])')
+          test -n "$backup"
+          uv run python scripts/memory_report.py --title "$EMPTY" --output "$GITHUB_STEP_SUMMARY" -- ./agoranomos restore "$backup" --yes
+          AGORANOMOS_ROUNDTRIP=after uv run pytest tests/stack/test_backup_roundtrip.py -v
+          uv run pytest tests/stack/test_compose.py tests/stack/test_server.py -v -k "not longer_than_a_minute"
+      - name: Collect the logs
+        if: ${{ failure() }}
+        run: |
+          docker compose ps --all > stack-logs.txt 2>&1 || true
+          docker compose logs --no-color --timestamps >> stack-logs.txt 2>&1 || true
+      - name: Upload the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stack-logs-server-no-demo
+          path: stack-logs.txt
+          retention-days: 3
+
   ai-setting:
     name: Local mode (amd64, local, AI access off, then answers)
     needs: changes
@@ -590,7 +727,7 @@ jobs:
 
   passed:
     name: Stack passed
-    needs: [changes, local, no-demo, server, ai-setting]
+    needs: [changes, local, no-demo, server, server-no-demo, ai-setting]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     # A pull request of a release waits here for the stack of main: up to the timeout of its jobs,
