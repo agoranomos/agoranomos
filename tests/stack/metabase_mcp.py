@@ -32,7 +32,7 @@ def oauth_send(method, url, form=None, headers=None, body=None):
     request = urllib.request.Request(url, headers=dict(headers or {}), method=method)
     if form is not None:
         request.add_header("Content-Type", "application/x-www-form-urlencoded")
-        request.data = urllib.parse.urlencode(form).encode()
+        request.data = urllib.parse.urlencode(form, doseq=True).encode()
     elif body is not None:
         request.add_header("Content-Type", "application/json")
         request.data = json.dumps(body).encode()
@@ -43,10 +43,12 @@ def oauth_send(method, url, form=None, headers=None, body=None):
         return error.code, error.headers, error.read().decode()
 
 
-def oauth_token(metabase_url, person, client_id, redirect):
+def oauth_token(metabase_url, person, client_id, redirect, scopes=()):
     """The access token of the account that person signs in, for the client, by the flow of a
     public client with PKCE: the request to authorize, the approval on the consent page, which
-    Metabase guards with a cookie, and the exchange of the code."""
+    Metabase guards with a cookie, and the exchange of the code. The approval leaves ticked the
+    scopes, which the consent page shows as checkboxes named granted_scope; Metabase always grants
+    agent:content:read and agent:query:run besides."""
     _, _, text = oauth_send("GET", f"{metabase_url}/.well-known/oauth-protected-resource/api/mcp")
     resource = json.loads(text)
     verifier = Secret(secrets.token_urlsafe(48))
@@ -77,7 +79,7 @@ def oauth_token(metabase_url, person, client_id, redirect):
     status, headers, _ = oauth_send(
         "POST",
         f"{metabase_url}/oauth/authorize/decision",
-        {**form, "approved": "true"},
+        {**form, "granted_scope": list(scopes), "approved": "true"},
         SecretHeaders({**person, "Cookie": Secret(cookies)}),
     )
     location = urllib.parse.urlparse(headers.get("Location") or "")

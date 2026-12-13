@@ -63,6 +63,9 @@ UP_SECONDS = 1800
 ROOT_KEY = "agoranomos"
 # The port to which the client of these tests returns, another than that of test_ai_access.py.
 PORT = "47998"
+# The scopes that a person at build-sql leaves ticked on the consent page, besides the two that it
+# always grants (Talk to your data).
+SQL_SCOPES = ("agent:content:write", "agent:sql:run")
 # SQL on the marts, which the role of Metabase reads, and on the core, which it does not.
 ON_THE_MARTS = "SELECT count(*) AS platforms FROM marts.ad_platforms"
 ON_THE_CORE = "SELECT count(*) AS loads FROM core.loads"
@@ -291,11 +294,11 @@ def test_raising_the_level_to_build_sql_gives_its_group_sql_on_the_marts(
     assert sql_switch(metabase_url, session) is True
     assert nothing_to_change(env)
     # The member of the group of build connects a client, which asks for every scope of the MCP
-    # server, agent:sql:run among them.
+    # server, and leaves the scopes of build-sql ticked on the consent page.
     user, person = member
     made["client"] = client_id_of(agoranomos(env, "ai", "connect", "claude-code", "--port", PORT))
     made["token"] = oauth_token(
-        metabase_url, person, made["client"], f"http://localhost:{PORT}/callback"
+        metabase_url, person, made["client"], f"http://localhost:{PORT}/callback", SQL_SCOPES
     )
     warehouse = warehouse_database_id(metabase_url, session)
     # The switch is on, but the account has no native queries: Metabase refuses the SQL.
