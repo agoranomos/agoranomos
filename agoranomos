@@ -54,7 +54,7 @@ MCP_SERVER_NAME=agoranomos-metabase
 FIELD_SEPARATOR=$(printf '\037')
 
 # The exit codes of up, preflight and status, and of restore where it runs the same steps
-# (ADR-0062): 0 when the command is done and 1 when it failed for a cause that has no code of its
+# (ADR-0063): 0 when the command is done and 1 when it failed for a cause that has no code of its
 # own, as every command; 2 for a call that the command does not take; 3 when preflight stopped,
 # on Docker, the machine or .env; 4 when the stack did not start; 5 when the stack is up but not
 # complete. metadata diff and ai diff keep their own 0, 1 and 2.
@@ -63,7 +63,7 @@ EXIT_PREFLIGHT=3
 EXIT_NOT_STARTED=4
 EXIT_INCOMPLETE=5
 
-# The output for agents (ADR-0062): with --json, up, status and preflight print one JSON document
+# The output for agents (ADR-0063): with --json, up, status and preflight print one JSON document
 # on the standard output when they end, whatever ends them. json_begin keeps the standard output
 # as descriptor 3 and sends that of the shell into a temporary file, json_messages, in which every
 # line that the command says to a person becomes a message: a line that say or a tool prints is
@@ -145,7 +145,7 @@ die() {
   error_line "$*"
   exit 1
 }
-# Stop with the exit code $1 and the message of the rest (ADR-0062).
+# Stop with the exit code $1 and the message of the rest (ADR-0063).
 stop_with() {
   stop_code=$1
   shift
@@ -166,7 +166,7 @@ json_record() {
     true
 }
 
-# Start the output of --json for the command $1 (ADR-0062), before anything is printed.
+# Start the output of --json for the command $1 (ADR-0063), before anything is printed.
 json_begin() {
   json_command=$1
   json_preflight="" json_services="" json_active="" json_active_known=0 json_addresses=""
@@ -1610,7 +1610,7 @@ EOF
       warn "cannot check whether the ports are free: install ss (iproute2), netstat or lsof"
     fi
   fi
-  # What --json shows of the checks (ADR-0062).
+  # What --json shows of the checks (ADR-0063).
   json_preflight="$server_version|${compose_version#v}|$arch|$ncpu|$mem_mb|$problems"
   if [ "$problems" -gt 0 ]; then
     stop_with "$EXIT_PREFLIGHT" "preflight found $problems problem(s)"
@@ -1660,7 +1660,7 @@ wait_healthy() {
   while :; do
     states=$(compose ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}') ||
       stop_with "$EXIT_NOT_STARTED" "docker compose ps failed; the error above names the cause, and Docker may have stopped"
-    # What --json shows of the services: the last look (ADR-0062).
+    # What --json shows of the services: the last look (ADR-0063).
     json_services=$states
     pending="" failed="" killed="" seen="" stale_backup=0 backup_down=""
     while IFS='|' read -r service state health exit_code; do
@@ -1751,7 +1751,7 @@ EOF
 # server mode the site, with Airflow on the server only, through an SSH tunnel.
 print_addresses() {
   airflow_port=$(setting AIRFLOW_PORT 8080)
-  # What --json shows of the addresses (ADR-0062): Airflow|Metabase.
+  # What --json shows of the addresses (ADR-0063): Airflow|Metabase.
   if server_mode; then
     json_addresses="http://127.0.0.1:$airflow_port|$(setting AGORANOMOS_SITE_URL '')"
   else
@@ -2001,7 +2001,7 @@ cmd_status() {
   done
   if [ "$json_mode" -eq 1 ]; then
     # With --json the services are a field of the document, with the services of the active
-    # profiles marked, and not a table (ADR-0062). The lines below look for the state of
+    # profiles marked, and not a table (ADR-0063). The lines below look for the state of
     # warehouse-db by the first two words of its row, and for the health of the backup service in
     # its Status column, so status_table holds the same rows with blanks between the fields.
     json_services=$(compose ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}|{{.Status}}') ||

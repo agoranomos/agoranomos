@@ -1,4 +1,4 @@
-"""Tests of the output for agents of ./agoranomos (ADR-0062): --json of up, status and preflight,
+"""Tests of the output for agents of ./agoranomos (ADR-0063): --json of up, status and preflight,
 and the exit codes, with the stand-ins of conftest.py."""
 
 import json

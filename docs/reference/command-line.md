@@ -175,7 +175,7 @@ Prints the banner and lists the commands. `./agoranomos` without a command does 
 
 ## Output for agents
 
-`./agoranomos up --json`, `./agoranomos status --json` and `./agoranomos preflight --json` print one JSON document on standard output when the command ends, whatever ends it, also an error or an interrupt, and nothing else there ([ADR-0062](../adr/0062-give-the-script-a-json-output-and-exit-codes-for-agents.md)). Warnings and errors also go to standard error, as without `--json`, and so does the output of Docker, while the lines that the command says to a person, the banner and the table of `status` are not printed: the document holds those lines as its messages. `--json` is never on without the option, also when standard output is not a terminal. The document is one line; `python3 -m json.tool` shows it indented.
+`./agoranomos up --json`, `./agoranomos status --json` and `./agoranomos preflight --json` print one JSON document on standard output when the command ends, whatever ends it, also an error or an interrupt, and nothing else there ([ADR-0063](../adr/0063-give-the-script-a-json-output-and-exit-codes-for-agents.md)). Warnings and errors also go to standard error, as without `--json`, and so does the output of Docker, while the lines that the command says to a person, the banner and the table of `status` are not printed: the document holds those lines as its messages. `--json` is never on without the option, also when standard output is not a terminal. The document is one line; `python3 -m json.tool` shows it indented.
 
 Every document has these fields:
 

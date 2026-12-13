@@ -61,7 +61,7 @@ def test_long_running_services_are_healthy():
 
 
 def test_status_with_json_finds_every_service_ready(env):
-    # The output for agents (ADR-0062) on a real stack: what status --json says of each service
+    # The output for agents (ADR-0063) on a real stack: what status --json says of each service
     # agrees with docker compose ps, and each service of the stack is ready and active. The output
     # holds no value of .env.
     result = subprocess.run(
