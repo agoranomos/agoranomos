@@ -1085,10 +1085,9 @@ def test_an_account_whose_loads_all_failed_takes_its_usual_window(ads):
     )
 
 
-def test_a_dataset_of_a_release_before_v0_5_takes_the_usual_window_of_each_account_again(ads):
-    # Its loads have no row in _agoranomos_loads, which a release before v0.5 did not write: each
-    # account takes its usual window, its history follows, and the rows of the earlier loads stay
-    # unread by staging.
+def test_a_dataset_without_a_row_in_the_journal_takes_the_usual_window_of_each_account(ads):
+    # Its loads have no row in _agoranomos_loads: each account takes its usual window, its history
+    # follows, and the rows of the earlier loads stay unread by staging.
     module, state, made, extensions = ads
     state.update(loads=3, reloads=[])
     module.load(NOW, extensions)

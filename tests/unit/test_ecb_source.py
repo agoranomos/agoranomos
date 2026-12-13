@@ -321,9 +321,9 @@ def test_a_window_starts_after_the_last_whole_load(ecb):
     )
 
 
-def test_a_dataset_of_a_release_before_v0_5_takes_the_history_again(ecb):
-    # Its loads have no row in _agoranomos_loads, which a release before v0.5 did not write: the
-    # load takes the history, and the rows of the earlier loads stay unread by staging.
+def test_a_dataset_without_a_row_in_the_journal_takes_the_history_again(ecb):
+    # Its loads have no row in _agoranomos_loads: the load takes the history, and the rows of the
+    # earlier loads stay unread by staging.
     module, state, made = ecb
     state.update(loads=4, reloads=[])
     module.load(NOW)

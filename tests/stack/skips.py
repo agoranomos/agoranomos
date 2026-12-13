@@ -116,9 +116,6 @@ CONDITIONS: dict[str, Condition] = {
         "backups from before its start, or a raw table of a real bank",
         (),
     ),
-    "previous-release": Condition(
-        "the previous release, before an upgrade, has nothing of what the test checks", ()
-    ),
 }
 
 # The conditions that .env shows: of_env gives them, and conftest.py checks that a job lists those
