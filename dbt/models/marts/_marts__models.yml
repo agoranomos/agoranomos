@@ -3217,3 +3217,212 @@ models:
               display_name: Is Primary
               semantic_type: type/Category
               has_field_values: list
+  - name: metric_definitions
+    description: >-
+      The definitions of the metrics of the marts, one row for each metric of a mart: the KPIs
+      that ad_stats_campaign_daily, ad_stats_ad_group_daily and ad_stats_ad_daily declare in the
+      YAML of the dbt project, such as CTR, CPC and ROAS, which Metabase keeps as the metrics of the
+      collection agoranomos / Metrics and the terms of its glossary. mart and metric_name together
+      are its key. Each metric is a ratio of sums over the rows of its mart that a question selects:
+      the sum of numerator divided by the sum of denominator, times scale, never an average of the
+      ratio of each row, and no value where the sum of the denominator is zero; sql_formula is that
+      ratio as one aggregate expression of SQL over the mart, which gives the number of the metric
+      of Metabase over the same rows. A KPI of several marts is one row for each, as their totals
+      differ. A view whose rows are written into it from the YAML of the dbt project when it is
+      built.
+    config:
+      contract:
+        enforced: true
+      meta:
+        metabase:
+          display_name: Metric Definitions
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [mart, metric_name]
+    columns:
+      - name: mart
+        data_type: text
+        description: >-
+          The mart whose rows the metric sums, a view of the schema marts, such as
+          ad_stats_campaign_daily.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Mart
+              semantic_type: type/Category
+              has_field_values: list
+      - name: metric_name
+        data_type: text
+        description: >-
+          The name of the metric: its KPI in lower case, with underscores between the words, such as
+          ctr or cost_per_conversion, the same in every mart that has the KPI. It is the name of the
+          column of its value in a question of Metabase.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Metric Name
+              semantic_type: type/Category
+              has_field_values: search
+      - name: display_name
+        data_type: text
+        description: >-
+          The KPI of the metric as people write it, such as CTR or Cost per Conversion: the term of
+          the glossary of Metabase that defines it.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Display Name
+              semantic_type: type/Category
+              has_field_values: search
+      - name: metabase_metric_name
+        data_type: text
+        description: >-
+          The name of the metric in Metabase, in the collection agoranomos / Metrics: the KPI and the
+          level of its mart, such as CTR (Campaigns), which tells the metrics of one KPI on several
+          marts apart.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Metric in Metabase
+              semantic_type: type/Category
+              has_field_values: search
+      - name: metric_level
+        data_type: text
+        description: >-
+          The level of the mart of the metric, in words: Campaigns, Ad Groups or Ads. The totals of
+          the levels differ, as the ad groups and the ads leave out Performance Max campaigns.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Metric Level
+              semantic_type: type/Category
+              has_field_values: list
+      - name: metric_scope
+        data_type: text
+        description: >-
+          What the level of the mart covers, the same for every metric of the mart, such as the rows
+          that it leaves out. The description of the metric in Metabase is metric_scope and then
+          description.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Metric Scope
+              semantic_type: type/Description
+              has_field_values: none
+      - name: description
+        data_type: text
+        description: >-
+          What the KPI means and how it is computed, with its caveats, such as the platforms on
+          which it has no value: the definition of its term in the glossary of Metabase, the same in
+          every mart that has the KPI.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Description
+              semantic_type: type/Description
+              has_field_values: none
+      - name: sql_formula
+        data_type: text
+        description: >-
+          The metric as one aggregate expression of SQL over the columns of its mart, such as
+          cast(sum(clicks) as numeric) / nullif(sum(impressions), 0) for CTR: in the select list of
+          a query of the mart, with any where and group by, it gives the value of the metric of
+          Metabase over the same rows, none where the sum of the denominator is zero. On a mart with
+          is_partial_day, each sum takes the whole days alone, through filter (where not
+          is_partial_day), as the metric of Metabase does.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: SQL Formula
+              semantic_type: null
+              has_field_values: none
+      - name: numerator
+        data_type: text
+        description: >-
+          The column of the mart whose sum is divided, such as clicks for CTR.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Numerator
+              semantic_type: type/Category
+              has_field_values: list
+      - name: denominator
+        data_type: text
+        description: >-
+          The column of the mart whose sum divides, such as impressions for CTR.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Denominator
+              semantic_type: type/Category
+              has_field_values: list
+      - name: scale
+        data_type: bigint
+        description: >-
+          The whole number that multiplies the ratio of the two sums: 1000 for CPM, the cost of a
+          thousand impressions, and 1 for the other metrics.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Scale
+              semantic_type: null
+              has_field_values: none
+      - name: unit
+        data_type: text
+        description: >-
+          What the value of the metric is: percent, a share, which Metabase shows as a percentage,
+          so that 0.05 is 5%; currency, money in value_currency; or number, a plain number, such as
+          ROAS, the value for each unit of spend.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["percent", "currency", "number"]
+        config:
+          meta:
+            metabase:
+              display_name: Unit
+              semantic_type: type/Category
+              has_field_values: list
+      - name: value_currency
+        data_type: text
+        description: >-
+          The currency of the value of a metric whose unit is currency, as a three-letter code of
+          ISO 4217: the reporting currency of the deployment, which the setting
+          AGORANOMOS_REPORTING_CURRENCY sets. None for any other unit.
+        data_tests:
+          - accepted_values:
+              name: metric_definitions_has_the_reporting_currency
+              arguments:
+                values: ["{{ env_var('AGORANOMOS_REPORTING_CURRENCY', 'USD') }}"]
+        config:
+          meta:
+            metabase:
+              display_name: Currency of the Value
+              semantic_type: type/Category
+              has_field_values: list
+      - name: excludes_partial_days
+        data_type: boolean
+        description: >-
+          Whether the metric leaves out the rows of a day still in progress in its account, which
+          only a load of the current day took: true on a mart with is_partial_day, which only
+          ad_stats_campaign_daily has, so that the metric counts whole days only.
+        data_tests: [not_null]
+        config:
+          meta:
+            metabase:
+              display_name: Excludes Partial Days
+              semantic_type: type/Category
+              has_field_values: list
