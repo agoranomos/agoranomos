@@ -12,6 +12,7 @@ dev = [
     { name = "prek" },
     { name = "pytest" },
     { name = "pytest-xdist" },
+    { name = "pyyaml" },
     { name = "ruff" },
     { name = "zensical" },
 ]
@@ -23,6 +24,7 @@ dev = [
     { name = "prek", specifier = "==0.6.1" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-xdist", specifier = "==3.8.0" },
+    { name = "pyyaml", specifier = "==6.0.4" },
     { name = "ruff", specifier = "==0.17.6" },
     { name = "zensical", specifier = "==0.1.6" },
 ]

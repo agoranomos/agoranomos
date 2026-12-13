@@ -1,6 +1,6 @@
 # Back up and restore
 
-A backup of agoranomos holds its three databases, the warehouse, Airflow and Metabase, its extensions folder ([ADR-0020](../adr/0020-back-up-the-databases-every-day.md)), and the registry with which the setup jobs find the content of the package in Metabase ([ADR-0018](../adr/0018-keep-the-content-of-the-package-in-metabase-as-code.md)). This guide takes one, schedules them, copies them to another machine, and restores them, also on a new server. It also says which backup `./agoranomos up` takes by itself before a migration of the core, and what to do before the update to v0.5.
+A backup of agoranomos holds its three databases, the warehouse, Airflow and Metabase, its extensions folder ([ADR-0020](../adr/0020-back-up-the-databases-every-day.md)), and the registry with which the setup jobs find the content of the package in Metabase ([ADR-0018](../adr/0018-keep-the-content-of-the-package-in-metabase-as-code.md)). This guide takes one, schedules them, copies them to another machine, and restores them, also on a new server. It also says which backup `./agoranomos up` takes by itself before a migration of the core.
 
 ## What a backup holds
 
@@ -45,7 +45,7 @@ rm -r backups/20261011T030012Z
 
 The tables of the schema `core` change only through migrations, which `db-init` applies once each when the stack starts ([The migrations of the core](../reference/configuration.md#the-migrations-of-the-core)), and nothing but a backup leads back from an applied one ([ADR-0044](../adr/0044-keep-the-core-for-good-and-change-it-by-migrations.md)). So `./agoranomos up` takes a backup by itself before `db-init` applies a migration:
 
-1. Before the rest of the stack, it starts the two databases, or finds them running, and compares the migrations of the checkout with those that `core.schema_migrations` of the warehouse lists. A warehouse of v0.4.x has no such table, so every migration waits for it.
+1. Before the rest of the stack, it starts the two databases, or finds them running, and compares the migrations of the checkout with those that `core.schema_migrations` of the warehouse lists.
 1. When none waits, it goes on and starts the stack: an `up` with nothing to apply takes about a second longer, for the look at the databases and one query.
 1. When some wait and the warehouse holds data, a table in a schema that is not one of PostgreSQL, it says `Migrations of the core wait: <names>. Taking a backup before db-init applies them (ADR-0044)...`, and takes a backup as `./agoranomos backup` does: in the `backup` service when it runs, and in a container of its own otherwise, such as in local mode. A new warehouse, on the first start, holds no data, and gets no backup.
 1. When the backup fails, or the warehouse cannot say which migrations it has applied, `up` stops before `db-init` runs, so no migration is applied without a backup, and says why. The databases run, and the rest of the stack is as it was. Fix the cause, such as a full disk or a backups folder that belongs to another user, and run `./agoranomos up` again, which takes the backup again before it applies the migrations.
@@ -216,21 +216,7 @@ A backup without `metabase-content.json`, as one that an earlier release took, l
 
 ## Before the update to v0.5
 
-v0.5 changes the warehouse more than any release before it ([ADR-0035](../adr/0035-keep-four-layers-and-erase-the-raw-layer-after-acceptance.md), [ADR-0044](../adr/0044-keep-the-core-for-good-and-change-it-by-migrations.md)): its first `up` applies the migrations of the core, which make the tables of the schema `core`, drops two tables of `staging` that hold a copy of the statistics of the ads and of the ad groups of v0.4, and a view, which no model of v0.5 builds or reads ([Upgrading from v0.4](../reference/data-model.md#upgrading-from-v04)), and from v0.5 on the raw layer keeps only the loads that the warehouse has not accepted yet, so that data older than the window of an API exists only in the core and in the backups ([When a run ends: the acceptance and the cleanup](watch-the-pipeline.md#when-a-run-ends-the-acceptance-and-the-cleanup)). Before you update a deployment of v0.4.x, take a backup that leads back to it, and put it outside the server. Update it to v0.5.0, from v0.4.5 or, on an earlier v0.4.x, after an update to v0.4.5: a release upgrades from the newest release of the previous minor version only, so v0.6.0 and later releases do not take a deployment of v0.4.x, and v0.8.0 removes the code of this upgrade ([ADR-0059](../adr/0059-upgrade-from-the-previous-minor-release-only.md)). From v0.5.0 the deployment goes on to v0.6.0 and each later minor version in turn ([Update from an older release](run-locally.md#update-from-an-older-release)):
-
-1. While the stack of v0.4.x runs, note the commit of the checkout, which `git rev-parse HEAD` prints, in the password manager with `.env`.
-1. Take a backup with `./agoranomos backup`, and note the name that it prints. Its manifest records the images of v0.4.x.
-1. Copy the backups to another machine, and check the copy, as [A checklist for the copy](#a-checklist-for-the-copy) says.
-1. Update the checkout to v0.5.0, as [Update to a new release](run-locally.md#update-to-a-new-release) or, on a server, [Update](deploy-on-a-server.md#update) says, and run `./agoranomos up`. A warehouse of v0.4.x has applied no migration of the core, so every migration of v0.5 waits for it, and `up` takes a second backup before `db-init` applies them ([above](#the-backup-before-a-migration-of-the-core)). When it cannot take it, it stops before `db-init` and says why: fix that, and run `up` again.
-1. Check: `./agoranomos status` says `none waiting` on its line `Migrations of the core:`, and lists the backup that `up` took among the backups by hand, as `taken by up before the migrations of the core` with their names.
-1. Copy the backups again, as in step 3, so that the backup of `up` is outside the server too, and save a new copy of `.env`, to which `init` may have added settings.
-
-To go back to v0.4.x, check out the commit of step 1 and restore the backup of step 2, as [Restore](#restore) says. It puts back the three databases as they were before the update, the warehouse without the schema `core`, and what the stack saved after that backup is lost:
-
-```bash
-git checkout <the commit of step 1>
-./agoranomos restore <the backup of step 2>
-```
+This section is for the update from v0.4.x to v0.5.0, which the guide of v0.5.0 describes: [Before the update to v0.5](https://github.com/agoranomos/agoranomos/blob/v0.5.0/docs/how-to/back-up-and-restore.md#before-the-update-to-v05). A stack of v0.4.x takes v0.4.5, v0.5.0, v0.6.0 and then v0.7.0 first, each with a backup before it ([Update from an older release](run-locally.md#update-from-an-older-release), [ADR-0059](../adr/0059-upgrade-from-the-previous-minor-release-only.md)).
 
 ## Limits
 

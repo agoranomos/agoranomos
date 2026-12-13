@@ -13,6 +13,7 @@ Answer from the definition in the code, then show it in the data. Say where each
 - `dbt/models/marts/_marts__models.yml`: the description of each mart and column. A column that more than one model has takes its text from the doc block of its name in `dbt/models/_docs.md`.
 - The SQL of the chain, from the mart back to the source. A mart of `dbt/models/marts/` is a view over the tables of the core, which the models of `dbt/models/core/` fill from the `int_<entity>__<verb>` models of `dbt/models/intermediate/` and the `stg_<platform>__<table>` views of `dbt/models/staging/`. Each staging view calls the macro of its API shape in `dbt/macros/shapes/`, where the rules of a platform are: which field of the API becomes the column, and how it is cast and converted.
 - `extensions/model/conversion_actions.toml`, then, for Google Ads, the flag `include_in_conversions_metric` of each action of the account (`stg_google_ads__conversion_actions`), then `dbt/seeds/seed_conversion_actions.csv` decide which conversion actions are primary, in `int_conversion_actions__resolved`.
+- [`ai/tools.yaml`](../../../ai/tools.yaml): the tools of the MCP server of the warehouse, among them `list_metrics` over `marts.metric_definitions`, and `stats_by` with the formula of each metric of a mart, which `tests/unit/test_ai_tools.py` holds to the YAML of dbt.
 - `extensions/metadata/overrides.toml`, when it exists, holds the deployment's own names and definitions of the fields in Metabase ([Rename a field](../../../docs/how-to/rename-a-field.md)).
 
 ## Facts that most answers need
@@ -30,10 +31,11 @@ Answer from the definition in the code, then show it in the data. Say where each
 1. Find the column in `_marts__models.yml` and `_docs.md`, and follow its SQL back to the shape macro.
 2. With the MCP server `agoranomos-warehouse`:
     - use `list_tables` and `describe_table` for the columns that the warehouse has;
-    - read the definition of a ratio from `marts.metric_definitions`, with a `where` on `mart` and `metric_name`, and use its `sql_formula` in the query;
-    - use `execute_sql` for one read-only query that shows the metric, such as the sums of one account over one week.
+    - use `list_metrics` for the definition of a ratio, from `marts.metric_definitions`, with its `grain` (`campaigns`, `ad_groups` or `ads`) to keep the metrics of one mart: its numerator, denominator, scale and unit, and `sql_formula`;
+    - use `stats_by` to show the metric in the data: the sums and the metrics of one grain by a `dimension` (`day`, `week`, `month`, `platform`, `client`, `account`, `campaign`, `ad_group` or `ad`) over `date_from` to `date_to`, with an optional `platform`, `client_id` or `account_id`, by the same formulas, over whole days; `format` `long` adds the IDs that the filters take;
+    - use `execute_sql` only for what `stats_by` does not cover, such as a partial day or a column that no metric reads, with the `sql_formula` of `list_metrics` for a ratio.
 
-    Keep queries small, with a `where` on `report_date` and a `limit`. Statements stop after a minute, and the server holds the whole answer in memory. It reads the views of `marts` only: the layers below them, `staging` and the core, are for the code, not for a query.
+    Keep queries small, with a `where` on `report_date` and a `limit`; `stats_by` returns 50 groups unless you ask for more, up to 500, and `total_groups` says how many there were. Statements stop after a minute, and the server holds the whole answer in memory. It reads the views of `marts` only: the layers below them, `staging` and the core, are for the code, not for a query.
 3. If the server is not there, `./agoranomos ai` shows whether the switch `WAREHOUSE_MCP` is on. Turning it on changes `.env`, so ask the user first. You can still answer from the code, and say that you did not check the data.
 4. Answer in this order:
     - the definition in one or two sentences;

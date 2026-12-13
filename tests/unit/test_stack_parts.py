@@ -132,3 +132,23 @@ def test_the_job_without_the_demo_runs_every_file() -> None:
     assert "--part" not in block
     runs = [line for line in block.splitlines() if "pytest tests/stack " in line]
     assert runs[-1].strip().endswith('-m "not demo and not transform"')
+
+
+def test_the_job_with_another_ai_setting_runs_the_tests_of_ai_access_at_each_setting() -> None:
+    """The job ai-setting runs a few files at the level off and again at answers, without --part,
+    and between them the changes of the level, which skip without their opt-in in the other
+    jobs."""
+    block = job("ai-setting")
+    assert "matrix" not in block
+    assert "--part" not in block
+    runs = [line.strip() for line in block.splitlines() if "uv run pytest " in line]
+    assert len(runs) == 3, runs
+    first, levels, last = runs
+    assert first == last
+    files = [word.removeprefix("tests/stack/") for word in first.split() if word.endswith(".py")]
+    assert set(files) <= set(FILES)
+    assert set(parts.EVERY_JOB) <= set(files)
+    assert {"test_ai_access.py", "test_ai_servers.py", "test_metabase.py"} <= set(files)
+    assert levels == "run: uv run pytest -v tests/stack/test_ai_levels.py"
+    assert block.count('AGORANOMOS_AI_LEVELS: "1"') == 1
+    assert "test_ai_levels.py" not in parts.EVERY_COMBINATION

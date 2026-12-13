@@ -83,13 +83,11 @@ ADVERTISING = di.DASHBOARDS[di.ADVERTISING][0]
 QUESTIONS = {q["key"]: q for q in di.QUESTIONS}
 
 
-# What a start asks Metabase before the pipeline, which the answer decides: it signs in, finds
-# the connection of the warehouse, and asks the warehouse through it for the schemas of the demo
-# that a release before v0.5 loaded. All three write nothing.
+# What a start asks Metabase before the pipeline: it signs in and finds the connection of the
+# warehouse. Both write nothing.
 READS_BEFORE_THE_PIPELINE = [
     ("POST", "/api/session"),
     ("GET", "/api/database"),
-    ("POST", "/api/dataset"),
 ]
 READS = ("/api/session", "/api/dataset")
 
@@ -728,37 +726,6 @@ def test_an_update_that_brings_the_daily_load_unpauses_it_without_the_pipeline(
     assert "the demo pipeline ran before" in lines[-1]
 
 
-def test_an_update_from_v0_6_counts_a_run_of_the_earlier_transform(airflow, metabase, capsys):
-    # The transform was agoranomos_demo_transform until v0.7.0: Airflow keeps that DAG, stale and
-    # paused, with its runs, and the new DAG has none yet. A successful run of the earlier DAG after
-    # the history counts, so the update does not run the history again, and neither DAG is touched.
-    airflow.paused[di.EARLIER_TRANSFORM_DAG] = True
-    airflow.durations[di.EARLIER_TRANSFORM_DAG] = 30.0
-    airflow.add_run(di.LOAD_DAG, "success", at=-3_600)
-    airflow.add_run(di.EARLIER_TRANSFORM_DAG, "success", run_type="asset_triggered", at=-3_500)
-    airflow.add_run(di.DAILY_DAG, "success", "scheduled", at=-3_400)
-    airflow.add_run(di.INTRADAY_DAG, "success", "scheduled", at=-3_300)
-    assert di.main(env_for(airflow, metabase)) == 0
-    assert ("POST", f"/api/v2/dags/{di.LOAD_DAG}/dagRuns") not in airflow.calls
-    assert [call for call in airflow.calls if call[0] == "PATCH"] == []
-    assert airflow.runs_of(di.TRANSFORM_DAG) == []
-    assert "the demo pipeline ran before" in capsys.readouterr().out.splitlines()[-1]
-
-
-def test_a_run_of_the_earlier_transform_before_the_history_does_not_count(airflow, metabase):
-    # Only a run after the newest history counts, of either DAG: the history runs again, and the
-    # transform that it starts is the new DAG.
-    airflow.paused[di.EARLIER_TRANSFORM_DAG] = True
-    airflow.durations[di.EARLIER_TRANSFORM_DAG] = 30.0
-    airflow.add_run(di.EARLIER_TRANSFORM_DAG, "success", run_type="asset_triggered", at=-3_700)
-    airflow.add_run(di.LOAD_DAG, "success", at=-3_600)
-    assert di.main(env_for(airflow, metabase)) == 0
-    assert airflow.calls.count(("POST", f"/api/v2/dags/{di.LOAD_DAG}/dagRuns")) == 1
-    [transform] = airflow.runs_of(di.TRANSFORM_DAG)
-    assert transform["state"] == "success"
-    assert [run["state"] for run in airflow.runs_of(di.EARLIER_TRANSFORM_DAG)] == ["success"]
-
-
 def test_a_daily_load_that_has_run_keeps_its_pause_state(airflow, metabase):
     airflow.add_run(di.LOAD_DAG, "success", at=-3_600)
     airflow.add_run(di.TRANSFORM_DAG, "success", run_type="asset_triggered", at=-3_500)
@@ -1019,34 +986,6 @@ def test_a_history_with_a_good_transform_after_it_is_not_run_again(airflow, meta
     assert "the demo pipeline ran before" in last_line(capsys)
 
 
-def test_a_demo_that_a_release_before_v0_5_loaded_runs_the_history_again(airflow, metabase, capsys):
-    # Its runs in Airflow say that the pipeline ran, and the warehouse that the raw tables of the
-    # demo hold the journal of a release before v0.5, which merged the days of each load in place:
-    # the start runs the history again, whose loads drop those tables and load them anew, and the
-    # transform after it, and the next start, which finds them in the shape of this release, runs
-    # nothing.
-    airflow.add_run(di.LOAD_DAG, "success", at=-3_600)
-    airflow.add_run(di.TRANSFORM_DAG, "success", run_type="asset_triggered", at=-3_500)
-    airflow.add_run(di.DAILY_DAG, "success", "scheduled", at=-3_400)
-    metabase.earlier_demo = ["raw_demo_search", "raw_demo_fx"]
-    assert di.main(env_for(airflow, metabase)) == 0
-    out = capsys.readouterr().out
-    assert (
-        "demo-init: raw_demo_fx, raw_demo_search: the demo as a release before v0.5 loaded it; the "
-        "history loads it again, each load under its own id"
-    ) in out.splitlines()
-    assert [run["state"] for run in airflow.runs_of(di.LOAD_DAG)] == ["success", "success"]
-    assert airflow.runs_of(di.TRANSFORM_DAG)[-1]["state"] == "success"
-    assert "the demo pipeline ran now" in out.splitlines()[-1]
-    [query] = [b[2] for b in metabase.bodies if b[1] == "/api/dataset" and "nspname" in str(b[2])]
-    assert query == {"database": 2, "type": "native", "native": {"query": di.EARLIER_DEMO}}
-    metabase.earlier_demo = []
-    runs = len(airflow.runs_of(di.LOAD_DAG))
-    assert di.main(env_for(airflow, metabase)) == 0
-    assert len(airflow.runs_of(di.LOAD_DAG)) == runs
-    assert "the demo pipeline ran before" in last_line(capsys)
-
-
 def test_the_transform_is_parsed_again_before_the_history_starts(airflow, metabase):
     # After an update, the DAG processor may still hold the transform of the manifest of the
     # release before, which it parses again only every five minutes: the run that the history
@@ -1084,38 +1023,6 @@ def test_a_history_that_has_run_needs_no_parse(airflow, metabase):
     airflow.add_run(di.TRANSFORM_DAG, "success", run_type="asset_triggered", at=-3_500)
     assert di.main(env_for(airflow, metabase)) == 0
     assert not [call for call in airflow.calls if call[0] == "PUT"]
-
-
-def test_the_demo_of_an_earlier_release_is_found_by_the_journal_of_its_loads():
-    # The journal that every load of a release before v0.5 wrote, from v0.2.0 on, and no load of
-    # this release writes; the catalog shows its name to metabase_reader, which may read no raw
-    # schema.
-    assert "c.relname = '_agoranomos_reloads'" in di.EARLIER_DEMO
-    assert "n.nspname LIKE 'raw\\_demo\\_%'" in di.EARLIER_DEMO
-    assert "FROM pg_catalog.pg_class" in di.EARLIER_DEMO
-
-
-def test_a_failed_look_at_the_demo_of_an_earlier_release_stops_before_the_pipeline(
-    airflow, metabase, capsys
-):
-    handle = metabase.dataset
-    metabase.dataset = lambda body: (202, {"status": "failed", "error": "a secret-looking text"})
-    assert di.main(env_for(airflow, metabase)) == 1
-    metabase.dataset = handle
-    assert one_line(capsys) == (
-        "demo-init: Metabase could not list the tables of the demo in the warehouse: see "
-        "./agoranomos logs metabase"
-    )
-    assert ("POST", f"/api/v2/dags/{di.LOAD_DAG}/dagRuns") not in airflow.calls
-
-
-def test_a_row_of_an_unexpected_shape_in_the_look_at_the_earlier_demo_ends_in_one_line(
-    airflow, metabase, capsys
-):
-    metabase.dataset = lambda body: (202, {"status": "completed", "data": {"rows": [[1, 2]]}})
-    assert di.main(env_for(airflow, metabase)) == 1
-    line = one_line(capsys)
-    assert "an answer of Metabase had an unexpected shape (TypeError in earlier_demo)" in line
 
 
 @pytest.mark.parametrize(("result", "histories"), [("success", 1), ("failed", 2)])
@@ -1395,8 +1302,8 @@ def test_a_mart_that_is_gone_after_an_earlier_run_names_the_cause_and_the_load(
 def test_a_transform_that_ran_now_and_left_no_mart_names_the_transform(airflow, metabase, capsys):
     # The pipeline runs now and succeeds, and the warehouse still has no mart, as when the model
     # of the mart was left out of the run: the line points at the run of the transform, not at a
-    # reset of the warehouse, and the job asks the warehouse once for the marts, after it asked it
-    # for the demo of an earlier release before the pipeline, and syncs nothing.
+    # reset of the warehouse, and the job asks the warehouse once for the marts, and syncs
+    # nothing.
     metabase.mart_in_warehouse = False
     assert di.main(env_for(airflow, metabase)) == 1
     line = one_line(capsys)
@@ -1405,7 +1312,7 @@ def test_a_transform_that_ran_now_and_left_no_mart_names_the_transform(airflow, 
         f"{di.TRANSFORM_DAG} in Airflow"
     )
     assert airflow.calls.count(("POST", f"/api/v2/dags/{di.LOAD_DAG}/dagRuns")) == 1
-    assert metabase.calls.count(("POST", "/api/dataset")) == 2
+    assert metabase.calls.count(("POST", "/api/dataset")) == 1
     assert ("POST", "/api/database/2/sync_schema") not in metabase.calls
 
 
