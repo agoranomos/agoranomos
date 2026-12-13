@@ -44,7 +44,7 @@ def port_tool(request):
 def check_limit(result, outcome, word):
     """A check of a resource ends in a stop, a warning or silence, in the lines that name word."""
     named = [line.split(":")[0] for line in result.stderr.splitlines() if word in line]
-    assert result.returncode == (1 if outcome == "stop" else 0), result.stderr
+    assert result.returncode == (3 if outcome == "stop" else 0), result.stderr
     assert named == {"stop": ["error"], "warn": ["warning"], "pass": []}[outcome]
 
 
@@ -223,7 +223,7 @@ def test_an_error_is_ember_on_a_terminal_stderr(cli, terminal, colors):
     ("args", "fake", "code"),
     [
         pytest.param(("down", "now"), {}, 1, id="die"),
-        pytest.param(("preflight",), {"FAKE_MEMTOTAL": str(4 * GIB)}, 1, id="problem"),
+        pytest.param(("preflight",), {"FAKE_MEMTOTAL": str(4 * GIB)}, 3, id="problem"),
         pytest.param(("metadata",), {}, 2, id="check-failed"),
     ],
 )
@@ -335,7 +335,7 @@ def test_no_command_shows_help(cli):
 
 def test_unknown_command_fails(cli):
     result = cli.run("launch")
-    assert result.returncode == 1
+    assert result.returncode == 2
     assert "unknown command: launch" in result.stderr
 
 
@@ -735,7 +735,7 @@ def test_preflight_stops_on_an_ipv6_setting_that_is_not_true_or_false(cli, value
     cli.run("init")
     add_env(cli, AGORANOMOS_IPV6=value)
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "AGORANOMOS_IPV6 in .env must be true or false" in result.stderr
 
 
@@ -770,7 +770,7 @@ def test_preflight_needs_docker_27_0_1_for_ipv6_in_local_mode(cli, version, outc
 def test_preflight_stops_on_a_site_that_server_mode_cannot_serve(cli, tls, site, word):
     server_env(cli, tls=tls, site=site)
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert word in result.stderr
 
 
@@ -795,7 +795,7 @@ def test_preflight_stops_on_a_site_that_server_mode_cannot_serve(cli, tls, site,
 def test_preflight_with_acme_stops_on_every_name_that_no_public_authority_certifies(cli, host):
     server_env(cli, tls="acme", site=f"https://{host}")
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "cannot get a certificate from Let's Encrypt" in result.stderr
     # Caddy's own authority serves the same name.
     set_env(cli, AGORANOMOS_TLS="internal")
@@ -844,7 +844,7 @@ def test_preflight_in_server_mode_stops_on_an_admin_password_that_strong_enough_
     set_env(cli, METABASE_ADMIN_PASSWORD=password)
     assert cli.read_env()["METABASE_PASSWORD_COMPLEXITY"] == "strong-enough"
     result = cli.run("preflight")
-    assert result.returncode == (1 if outcome == "stop" else 0), result.stderr
+    assert result.returncode == (3 if outcome == "stop" else 0), result.stderr
     if outcome == "stop":
         assert "METABASE_ADMIN_PASSWORD in .env has fewer than 15 characters" in result.stderr
         assert "METABASE_PASSWORD_COMPLEXITY=strong-enough" in result.stderr
@@ -885,7 +885,7 @@ def test_preflight_in_local_mode_checks_the_admin_password_against_strong_enough
     password = "x" * length
     set_env(cli, METABASE_ADMIN_PASSWORD=password)
     result = cli.run("preflight")
-    assert result.returncode == (1 if outcome == "stop" else 0), result.stderr
+    assert result.returncode == (3 if outcome == "stop" else 0), result.stderr
     if outcome == "stop":
         assert "METABASE_ADMIN_PASSWORD in .env has fewer than 15 characters" in result.stderr
         assert_advice_for_a_short_admin_password(result.stderr)
@@ -896,7 +896,7 @@ def test_preflight_in_local_mode_checks_the_admin_password_against_strong_enough
 def test_preflight_in_server_mode_stops_when_a_port_of_the_proxy_is_in_use(cli, port):
     server_env(cli)
     result = cli.run("preflight", FAKE_BUSY_PORTS=port)
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert f"port {port} is in use" in result.stderr
 
 
@@ -922,7 +922,7 @@ def ops_env(cli, **values):
 def test_preflight_stops_when_the_backups_would_be_written_as_root(cli):
     ops_env(cli, AGORANOMOS_UID="0")
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "AGORANOMOS_UID in .env is 0" in result.stderr
     assert "root" in result.stderr
     # Without the ops profile no backup service runs.
@@ -943,7 +943,7 @@ def test_preflight_on_linux_stops_when_the_backups_folder_belongs_to_another_use
     other = os.getuid() + 1
     ops_env(cli, AGORANOMOS_UID=str(other))
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     folder = cli.root / "backups"
     assert (
         f"the backup service (AGORANOMOS_UID={other}) cannot write {folder}, which belongs to "
@@ -981,7 +981,7 @@ def test_preflight_takes_the_owner_of_the_folder_and_not_the_user_who_runs_it(cl
     assert result.returncode == 0, result.stderr
     set_env(cli, AGORANOMOS_UID=str(os.getuid()))
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "which belongs to UID 4242: set AGORANOMOS_UID and AGORANOMOS_GID" in result.stderr
 
 
@@ -1008,7 +1008,7 @@ def test_preflight_compares_nothing_for_a_backups_folder_that_does_not_exist_yet
 def test_preflight_stops_on_a_setting_of_the_backups_that_cannot_work(cli, setting, value):
     ops_env(cli, **{setting: value})
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert setting in result.stderr
     # Local mode without the ops profile runs no backup service, so it has nothing to stop on.
     set_env(cli, COMPOSE_PROFILES="core,demo")
@@ -1026,7 +1026,7 @@ def test_preflight_stops_on_a_backup_time_that_is_no_time_of_day_in_every_mode(
     cli.run("init")
     set_env(cli, COMPOSE_PROFILES=profiles, BACKUP_TIME=value)
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "BACKUP_TIME in .env must be a time of day as HH:MM, such as 03:00" in result.stderr
     set_env(cli, BACKUP_TIME="23:59")
     assert cli.run("preflight").returncode == 0
@@ -1041,7 +1041,7 @@ def test_preflight_stops_on_a_time_zone_that_the_backups_cannot_use(cli, tmp_pat
     assert cli.run("preflight", AGORANOMOS_ZONEINFO=str(zoneinfo)).returncode == 0
     set_env(cli, BACKUP_TZ="Europe/Berln")
     result = cli.run("preflight", AGORANOMOS_ZONEINFO=str(zoneinfo))
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert (
         "BACKUP_TZ in .env is not a time zone, such as Europe/Berlin: Europe/Berln" in result.stderr
     )
@@ -1061,7 +1061,7 @@ def test_preflight_stops_on_a_time_zone_of_the_backup_in_local_mode_without_ops(
     cli.run("init")
     set_env(cli, COMPOSE_PROFILES=profiles, BACKUP_TZ="Europe/Berln")
     result = cli.run("preflight", AGORANOMOS_ZONEINFO=str(zoneinfo))
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert (
         "BACKUP_TZ in .env is not a time zone, such as Europe/Berlin: Europe/Berln" in result.stderr
     )
@@ -1241,7 +1241,7 @@ def test_preflight_stops_on_a_comment_after_an_empty_value(cli, blank):
     cli.run("init")
     set_env(cli, METABASE_SESSION_KEY=f"{blank}# rotated on 2026-10-10")
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     named = [line for line in result.stderr.splitlines() if "comment after an empty value" in line]
     assert [line.split()[1] for line in named] == ["METABASE_SESSION_KEY"]
     assert "rotated" not in result.stdout + result.stderr
@@ -1266,7 +1266,7 @@ def test_the_check_of_the_memory_limits_names_each_setting_and_no_value(cli):
     with cli.env_path.open("a", encoding="utf-8") as env:
         env.write("MY_SERVICE_MEMORY=31337\n")
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     errors = [line for line in result.stderr.splitlines() if "_MEMORY" in line]
     assert sorted(line.split()[1] for line in errors) == sorted([*names, "MY_SERVICE_MEMORY"])
     output = result.stdout + result.stderr
@@ -1310,13 +1310,13 @@ LINUX_CPUS = "With Docker Engine on Linux, Docker has the CPUs of the machine"
 
 def test_preflight_stops_when_docker_is_down(cli):
     result = cli.run("preflight", FAKE_DOCKER_DOWN="1")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "Docker is not running" in result.stderr
 
 
 def test_preflight_stops_on_too_little_memory(cli):
     result = cli.run("preflight", FAKE_MEMTOTAL=str(4 * GIB))
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert MEMORY_HINT in result.stderr
 
 
@@ -1359,7 +1359,7 @@ def test_the_stop_for_too_little_memory_names_what_the_variant_needs(cli, compos
     cli.run("init")
     set_env(cli, COMPOSE_FILE=compose_file)
     result = cli.run("preflight", FAKE_MEMTOTAL=str(5000 * MIB))
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert f"Docker has 5000 MB of memory, and agoranomos needs {needed}. In Docker Desktop" in (
         result.stderr
     )
@@ -1373,19 +1373,19 @@ def test_force_turns_resource_stops_into_warnings(cli):
 
 def test_preflight_stops_on_one_cpu(cli):
     result = cli.run("preflight", FAKE_NCPU="1")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "1 CPU" in result.stderr
 
 
 def test_preflight_stops_on_old_docker(cli):
     result = cli.run("preflight", FAKE_SERVER_VERSION="24.0.7")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "Docker Engine 24.0.7 is older than 25.0.0" in result.stderr
 
 
 def test_preflight_stops_on_old_compose(cli):
     result = cli.run("preflight", FAKE_COMPOSE_VERSION="2.20.3")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "Docker Compose 2.20.3 is older than 2.24.0" in result.stderr
 
 
@@ -1398,7 +1398,7 @@ def test_preflight_accepts_a_v_prefix_and_suffixes(cli):
 
 def test_preflight_stops_without_compose(cli):
     result = cli.run("preflight", FAKE_NO_COMPOSE="1")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "Docker Compose plugin is missing" in result.stderr
 
 
@@ -1406,7 +1406,7 @@ def test_preflight_checks_x86_64_v2(cli, tmp_path):
     cpuinfo = tmp_path / "cpuinfo"
     cpuinfo.write_text("flags\t\t: fpu cx16 lahf_lm popcnt pni sse4_1 ssse3\n", encoding="utf-8")
     result = cli.run("preflight", FAKE_ARCH="x86_64", AGORANOMOS_CPUINFO=str(cpuinfo))
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "sse4_2" in result.stderr
     cpuinfo.write_text(
         "flags\t\t: fpu cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx\n", encoding="utf-8"
@@ -1417,14 +1417,14 @@ def test_preflight_checks_x86_64_v2(cli, tmp_path):
 
 def test_preflight_rejects_other_architectures(cli):
     result = cli.run("preflight", FAKE_ARCH="riscv64")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "riscv64 is not supported" in result.stderr
 
 
 def test_preflight_stops_when_a_port_is_in_use(cli):
     cli.run("init")
     result = cli.run("preflight", FAKE_BUSY_PORTS="8080")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "port 8080 is in use" in result.stderr
     assert "AIRFLOW_PORT" in result.stderr
 
@@ -1436,7 +1436,7 @@ def test_preflight_uses_the_ports_from_env(cli):
     )
     cli.env_path.write_text(text, encoding="utf-8")
     assert cli.run("preflight", FAKE_BUSY_PORTS="3000").returncode == 0
-    assert cli.run("preflight", FAKE_BUSY_PORTS="13000").returncode == 1
+    assert cli.run("preflight", FAKE_BUSY_PORTS="13000").returncode == 3
 
 
 def test_preflight_skips_the_ports_while_the_stack_runs(cli):
@@ -1449,7 +1449,7 @@ def test_preflight_checks_free_disk(cli, tmp_path):
     result = cli.run(
         "preflight", FAKE_DOCKER_ROOT=str(tmp_path), FAKE_DISK_AVAILABLE_KB=str(5 * 1024 * 1024)
     )
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "5 GB of disk is free" in result.stderr
     result = cli.run(
         "preflight", FAKE_DOCKER_ROOT=str(tmp_path), FAKE_DISK_AVAILABLE_KB=str(15 * 1024 * 1024)
@@ -1460,7 +1460,7 @@ def test_preflight_checks_free_disk(cli, tmp_path):
 
 def test_preflight_rejects_unknown_options(cli):
     result = cli.run("preflight", "--fast")
-    assert result.returncode == 1
+    assert result.returncode == 2
     assert "unknown option: --fast" in result.stderr
 
 
@@ -1567,7 +1567,7 @@ def test_preflight_does_not_warn_about_the_other_compose_versions(cli, fake):
 
 def test_a_compose_that_stops_preflight_gets_no_warning_about_the_image(cli):
     result = cli.run("preflight", FAKE_COMPOSE_VERSION="2.20.3", FAKE_IMAGE_STORE=CONTAINERD)
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "Docker Compose 2.20.3 is older than 2.24.0" in result.stderr
     assert "does not keep track" not in result.stderr
 
@@ -1584,7 +1584,7 @@ def test_a_compose_that_stops_preflight_gets_no_warning_about_the_image(cli):
 )
 def test_force_does_not_hide_these_stops(cli, fake, message):
     result = cli.run("preflight", "--force", **fake)
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert message in result.stderr
     assert "ignored: --force" not in result.stderr
 
@@ -1659,13 +1659,13 @@ def test_free_disk_space_that_cannot_be_read_is_a_warning(cli, tmp_path, df_scri
 def test_preflight_reads_a_quoted_port(cli, value):
     cli.env_path.write_text(f"AIRFLOW_PORT={value}\n", encoding="utf-8")
     result = cli.run("preflight", FAKE_BUSY_PORTS="8081")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "port 8081 is in use" in result.stderr
 
 
 def test_a_busy_port_is_found_through_each_tool(cli, port_tool):
     result = cli.run("preflight", FAKE_BUSY_PORTS="8080", **port_tool)
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "port 8080 is in use" in result.stderr
     assert "AIRFLOW_PORT" in result.stderr
 
@@ -1683,7 +1683,7 @@ def test_a_port_is_matched_exactly(cli, port_tool, busy, checked):
 def test_a_port_that_another_user_holds_is_found(cli):
     # lsof lists the sockets of the current user only; ss and netstat list every listener.
     result = cli.run("preflight", FAKE_BUSY_PORTS="8080", FAKE_LSOF_BLIND="1")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "port 8080 is in use" in result.stderr
 
 
@@ -1701,7 +1701,7 @@ def test_a_port_is_in_use_when_any_tool_lists_a_listener_on_it(cli, tools, blind
     result = cli.run(
         "preflight", FAKE_BUSY_PORTS="8080", AGORANOMOS_PORT_TOOLS=tools, **{blind: "1"}
     )
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "port 8080 is in use" in result.stderr
 
 
@@ -1716,7 +1716,7 @@ def test_the_default_tools_are_ss_netstat_and_lsof(cli, only_tool):
     if only_tool != "lsof":
         fake["FAKE_LSOF_BLIND"] = "1"
     result = cli.run("preflight", **fake)
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "port 8080 is in use" in result.stderr
 
 
@@ -1744,7 +1744,7 @@ def test_the_tools_are_asked_in_order_until_one_lists_the_port(cli, tmp_path):
     asked = tmp_path / "lsof-was-asked"
     cli.stub("lsof", f"touch '{asked}'; exit 1")
     found = cli.run("preflight", FAKE_BUSY_PORTS="8080 3000")  # ss lists both: lsof is not needed
-    assert found.returncode == 1
+    assert found.returncode == 3
     assert not asked.exists()
     free = cli.run("preflight")  # nothing listens anywhere: every installed tool is asked
     assert free.returncode == 0, free.stderr
@@ -1753,7 +1753,7 @@ def test_the_tools_are_asked_in_order_until_one_lists_the_port(cli, tmp_path):
 
 def test_a_tool_that_is_not_installed_is_skipped(cli):
     result = cli.run("preflight", FAKE_BUSY_PORTS="8080", AGORANOMOS_PORT_TOOLS="no-such-tool lsof")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "port 8080 is in use" in result.stderr
 
 
@@ -2320,7 +2320,7 @@ def test_up_still_stops_for_another_service_that_has_exited_with_the_backup_down
         "platform-db|running|healthy|0", "platform-db|exited||1"
     )
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps), **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "platform-db failed: see ./agoranomos logs platform-db" in result.stderr
 
 
@@ -2486,7 +2486,7 @@ def test_a_stack_that_does_not_start_names_the_way_out_of_ipv6(cli, tmp_path, wa
     result = up_with_a_network(
         cli, tmp_path, wanted, "", FAKE_COMPOSE_EXIT="1", FAKE_COMPOSE_ERROR="Docker said no"
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "docker compose could not start the stack" in result.stderr
     hint = "if the error above is about IPv6 or ip6tables, set AGORANOMOS_IPV6=false in .env"
     assert (hint in result.stderr) is hinted
@@ -2585,7 +2585,7 @@ def test_up_looks_at_the_network_only_after_preflight_has_passed(cli, tmp_path):
         calls.index(NETWORK_LOOKUP)
     )
     refused = up_with_a_network(cli, tmp_path, "True", "false", "false")
-    assert refused.returncode == 1
+    assert refused.returncode == 3
     assert "AGORANOMOS_IPV6 in .env must be true or false" in refused.stderr
     assert STOP_FOR_THE_NETWORK not in cli.docker_calls()[len(calls) :]
 
@@ -2699,7 +2699,7 @@ def test_the_address_of_metabase_follows_metabase_port_in_env(cli, tmp_path):
 def test_up_prints_no_address_when_the_stack_did_not_start(cli, tmp_path):
     ps = HEALTHY_PS.replace("platform-db|running|healthy|0", "platform-db|running|unhealthy|0")
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps), AGORANOMOS_WAIT_INTERVAL="0.1")
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "Airflow:" not in result.stdout
     assert "Metabase:" not in result.stdout
 
@@ -2707,7 +2707,7 @@ def test_up_prints_no_address_when_the_stack_did_not_start(cli, tmp_path):
 def test_up_reports_a_failed_one_shot_job(cli, tmp_path):
     ps = HEALTHY_PS.replace("db-init|exited||0", "db-init|exited||1")
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps), AGORANOMOS_WAIT_INTERVAL="0.1")
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "db-init failed: see ./agoranomos logs db-init" in result.stderr
 
 
@@ -2715,7 +2715,7 @@ def test_up_reports_a_failed_one_shot_job(cli, tmp_path):
     ("services", "outcome"),
     [
         pytest.param("db-init warehouse-db platform-db", 0, id="profile-off"),
-        pytest.param("db-init warehouse-db platform-db demo-init", 1, id="profile-on"),
+        pytest.param("db-init warehouse-db platform-db demo-init", 5, id="profile-on"),
     ],
 )
 def test_up_waits_only_for_the_services_of_the_active_profiles(cli, tmp_path, services, outcome):
@@ -2737,7 +2737,7 @@ def test_up_says_that_the_stack_is_up_and_the_demo_is_not_ready_when_only_demo_i
     # Airflow and Metabase run, and the line of demo-init names what to look at in Airflow: so up
     # gives the addresses, and still fails, as CI needs.
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS + FAILED_DEMO), **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == 5
     assert "warning: demo-init failed: see ./agoranomos logs demo-init" in result.stderr
     assert result.stderr.splitlines()[-1] == "error: the stack is up, but the demo is not ready"
     assert "the stack did not start" not in result.stderr
@@ -2756,7 +2756,7 @@ def test_up_waits_for_the_rest_of_the_stack_when_only_demo_init_failed(cli, tmp_
         FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS + FAILED_DEMO),
         **QUICK,
     )
-    assert result.returncode == 1
+    assert result.returncode == 5
     assert result.stderr.splitlines()[-1] == "error: the stack is up, but the demo is not ready"
     assert "Metabase: http://127.0.0.1:3000" in result.stdout
     polls = [call for call in cli.docker_calls() if call.startswith("compose ps --all --format")]
@@ -2768,7 +2768,7 @@ def test_up_says_that_the_stack_did_not_start_when_another_service_failed_with_d
 ):
     ps = ps_with("db-init|exited||1") + FAILED_DEMO
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps), **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "db-init failed: see ./agoranomos logs db-init" in result.stderr
     assert "demo-init failed: see ./agoranomos logs demo-init" in result.stderr
     assert "error: the stack did not start" in result.stderr
@@ -2784,7 +2784,7 @@ def test_up_that_gives_up_on_the_stack_names_a_failed_demo_init_too(cli, tmp_pat
         AGORANOMOS_WAIT_TIMEOUT="1",
         AGORANOMOS_WAIT_INTERVAL="0.2",
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "demo-init failed: see ./agoranomos logs demo-init" in result.stderr
     assert (
         "still waiting after 1 seconds for: platform-db (running, starting) "
@@ -2810,7 +2810,7 @@ def test_up_reports_a_failing_docker_compose_config(cli, tmp_path):
     result = cli.run(
         "up", FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS), FAKE_CONFIG_EXIT="1", **QUICK
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "service demo-init depends on undefined service" in result.stderr
     assert "error: docker compose config failed" in result.stderr
     assert "All services are healthy." not in result.stdout
@@ -2819,7 +2819,7 @@ def test_up_reports_a_failing_docker_compose_config(cli, tmp_path):
 def test_up_reports_an_unhealthy_service(cli, tmp_path):
     ps = HEALTHY_PS.replace("platform-db|running|healthy|0", "platform-db|running|unhealthy|0")
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps), AGORANOMOS_WAIT_INTERVAL="0.1")
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "platform-db failed" in result.stderr
 
 
@@ -2831,13 +2831,13 @@ def test_up_gives_up_after_the_timeout(cli, tmp_path):
         AGORANOMOS_WAIT_TIMEOUT="1",
         AGORANOMOS_WAIT_INTERVAL="0.2",
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "still waiting after 1 seconds for: platform-db" in result.stderr
 
 
 def test_up_does_not_start_when_preflight_fails(cli, tmp_path):
     result = cli.run("up", FAKE_MEMTOTAL=str(4 * GIB), FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS))
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert MEMORY_HINT in result.stderr  # it was preflight that stopped it
     assert not any(call.startswith("compose up") for call in cli.docker_calls())
 
@@ -2868,7 +2868,7 @@ def test_up_passes_force_to_preflight(cli, tmp_path):
 @pytest.mark.parametrize("options", [["--bogus"], ["--force", "--bogus"], ["--bogus", "--force"]])
 def test_up_rejects_unknown_options_before_it_changes_anything(cli, options):
     result = cli.run("up", *options)
-    assert result.returncode == 1
+    assert result.returncode == 2
     assert "unknown option: --bogus" in result.stderr
     assert not cli.env_path.exists()  # init did not run
     assert cli.docker_calls() == []  # neither did preflight or compose
@@ -2884,7 +2884,7 @@ def test_up_reports_a_failing_docker_compose_up_and_does_not_wait(cli, tmp_path)
         FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS),
         **QUICK,
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "port is already allocated" in result.stderr  # what docker compose said stays visible
     assert "error: docker compose could not start the stack" in result.stderr
     assert "./agoranomos status and ./agoranomos logs <service>" in result.stderr
@@ -2896,7 +2896,7 @@ def test_up_reports_a_failing_docker_compose_up_and_does_not_wait(cli, tmp_path)
 def test_up_reports_a_failing_docker_compose_ps(cli):
     # Docker can stop while the script waits: say so, rather than end with docker's message alone.
     result = cli.run("up", FAKE_PS_EXIT="1", **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "Cannot connect to the Docker daemon" in result.stderr
     assert "error: docker compose ps failed" in result.stderr
     assert "All services are healthy." not in result.stdout
@@ -2944,7 +2944,7 @@ def test_up_counts_a_running_service_without_a_health_check_as_ready(cli, tmp_pa
 def test_up_does_not_report_success_before_any_container_exists(cli):
     # compose up has returned, and ps lists nothing: that is not a healthy stack.
     result = cli.run("up", AGORANOMOS_WAIT_TIMEOUT="1", AGORANOMOS_WAIT_INTERVAL="0.2")
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "still waiting after 1 seconds for: (no containers yet)" in result.stderr
     assert "All services are healthy." not in result.stdout
 
@@ -2963,14 +2963,14 @@ def test_up_says_that_exit_code_137_is_most_often_the_memory_limit(cli, tmp_path
     service = line.split("|")[0]
     ps = HEALTHY_PS + line + "\n" if service == "demo-init" else ps_with(line)
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps), **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == (5 if service == "demo-init" else 4)
     assert f"{service} failed: see ./agoranomos logs {service} {KILLED}" in result.stderr
 
 
 def test_up_says_nothing_of_memory_for_another_exit_code(cli, tmp_path):
     ps = ps_with("airflow-init|exited||1") + "demo-init|exited||2\n"
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps), **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "airflow-init failed: see ./agoranomos logs airflow-init\n" in result.stderr
     assert "exit code 137" not in result.stderr
 
@@ -2983,7 +2983,7 @@ def test_up_says_nothing_of_memory_for_another_exit_code(cli, tmp_path):
 def test_up_stops_when_a_container_has_exited_or_died(cli, tmp_path, line):
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps_with(line)), **QUICK)
     service = line.split("|")[0]
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert f"{service} failed: see ./agoranomos logs {service}" in result.stderr
     assert "error: the stack did not start" in result.stderr
     assert "The stack is up" not in result.stdout
@@ -3005,7 +3005,7 @@ def test_up_keeps_waiting_for_a_service_that_is_not_ready_yet(cli, tmp_path, lin
         AGORANOMOS_WAIT_TIMEOUT="1",
         AGORANOMOS_WAIT_INTERVAL="0.2",
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert (
         f"still waiting after 1 seconds for: {written_as} (see ./agoranomos status)"
         in result.stderr
@@ -3023,7 +3023,7 @@ def test_up_waits_longer_for_demo_init_alone_and_says_so_once(cli, tmp_path):
         AGORANOMOS_DEMO_WAIT_TIMEOUT="2",
         AGORANOMOS_WAIT_INTERVAL="0.2",
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "still waiting after 2 seconds for: demo-init (running) (see ./agoranomos status)" in (
         result.stderr
     )
@@ -3042,7 +3042,7 @@ def test_up_waits_no_longer_for_demo_init_beside_another_service(cli, tmp_path):
         AGORANOMOS_DEMO_WAIT_TIMEOUT="30",
         AGORANOMOS_WAIT_INTERVAL="0.2",
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "still waiting after 1 seconds for:" in result.stderr
     assert "platform-db (running, starting)" in result.stderr
     assert "demo-init (running)" in result.stderr
@@ -3069,7 +3069,7 @@ def test_up_says_what_every_service_it_waits_for_is_doing(cli, tmp_path):
         AGORANOMOS_WAIT_TIMEOUT="1",
         AGORANOMOS_WAIT_INTERVAL="0.2",
     )
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert (
         "still waiting after 1 seconds for: db-init (running), warehouse-db (created), "
         "platform-db (running, starting) (see ./agoranomos status)" in result.stderr
@@ -3082,7 +3082,7 @@ def test_up_names_every_failed_service_and_does_not_wait_for_the_rest(cli, tmp_p
     )
     ps = ps.replace("platform-db|running|healthy|0", "platform-db|running|starting|0")
     result = cli.run("up", FAKE_PS_FILE=ps_file(tmp_path, ps), **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert "db-init failed: see ./agoranomos logs db-init" in result.stderr
     assert "warehouse-db failed: see ./agoranomos logs warehouse-db" in result.stderr
     assert "platform-db" not in result.stderr  # still starting: no reason to wait for it
@@ -3354,8 +3354,12 @@ def test_down_and_status_take_no_options(cli, command, option):
     # down must never delete the data, whatever it is asked.
     cli.run("init")
     result = cli.run(command, option)
-    assert result.returncode == 1
-    assert f"{command} takes no options" in result.stderr
+    if command == "down":
+        assert result.returncode == 1
+        assert "down takes no options" in result.stderr
+    else:
+        assert result.returncode == 2
+        assert f"unknown option: {option} (status takes --json)" in result.stderr
     assert not any(
         call.startswith(("compose down", "compose ps --all")) for call in cli.docker_calls()
     )
@@ -3393,7 +3397,7 @@ def test_logs_passes_its_arguments(cli):
     ("line", "outcome"),
     [
         pytest.param("metadata-export|exited||0", 0, id="done"),
-        pytest.param("metadata-export|exited||1", 1, id="failed"),
+        pytest.param("metadata-export|exited||1", 4, id="failed"),
     ],
 )
 def test_up_waits_for_metadata_export_as_for_a_one_shot_job(cli, tmp_path, line, outcome):
@@ -3667,7 +3671,7 @@ def test_restore_runs_the_checks_of_preflight_first(cli, tmp_path):
         FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS),
         FAKE_SERVER_VERSION="24.0.7",
     )
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "Docker Engine 24.0.7 is older than 25.0.0" in result.stderr
     assert not any(call.startswith(("compose run", "compose stop")) for call in cli.docker_calls())
 
@@ -3984,7 +3988,7 @@ def test_a_stack_that_does_not_start_after_the_restore_says_that_the_databases_a
     else:
         fake = {**fake, "FAKE_PS_FILE": ps_file(tmp_path, HEALTHY_PS)}
     result = cli.run("restore", BACKUP, "--yes", **fake, **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == 4
     assert message in result.stderr
     assert (
         f"restore stopped. Restored from {BACKUP}: warehouse airflow metabase, all of them; the "
@@ -3999,7 +4003,7 @@ def test_a_demo_that_is_not_ready_after_the_restore_is_no_failure_of_the_restore
     ready_to_restore(cli)
     failed_demo = ps_file(tmp_path, HEALTHY_PS + "demo-init|exited||1\n")
     result = cli.run("restore", BACKUP, "--yes", FAKE_PS_FILE=failed_demo, **QUICK)
-    assert result.returncode == 1
+    assert result.returncode == 5
     assert "the databases are restored and the stack is up, but the demo is not ready" in (
         result.stderr
     )
@@ -4593,7 +4597,7 @@ def test_preflight_stops_on_a_folder_that_compose_would_read_as_a_volume(cli, se
     cli.run("init")
     set_env(cli, **{setting: value})
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert (
         f"{setting} in .env must be an absolute path or start with ./, ../ or ~/, because "
         "Compose reads anything else as the name of a volume"
@@ -5021,7 +5025,7 @@ def test_preflight_takes_the_key_of_ga4_and_never_prints_it(cli):
 def test_preflight_stops_on_keep_daily_of_zeros(cli):
     ops_env(cli, BACKUP_KEEP_DAILY="00")
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "BACKUP_KEEP_DAILY in .env must be at least 1" in result.stderr
     set_env(cli, BACKUP_KEEP_DAILY="10")
     assert cli.run("preflight").returncode == 0
@@ -5337,7 +5341,7 @@ def test_preflight_stops_on_settings_of_ai_access_that_do_not_agree(cli, values,
         set_env(cli, METABASE_AI_DEFAULT_LEVEL="build")
         words = "METABASE_AI_DEFAULT_LEVEL=build in .env is higher than METABASE_AI_LEVEL=explore"
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert words in result.stderr
     assert "./agoranomos ai set" in result.stderr
 
@@ -5456,7 +5460,7 @@ def test_preflight_stops_on_settings_of_the_container_ai_that_do_not_agree(cli, 
     cli.run("init")
     set_env(cli, **values)
     result = cli.run("preflight")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert words in result.stderr
     assert "./agoranomos ai " in result.stderr
 
@@ -5921,7 +5925,7 @@ def test_up_at_off_fails_when_the_clients_are_not_deleted(cli, tmp_path):
     result = cli.run(
         "up", FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS), FAKE_EXEC_FAIL="psql", **QUICK
     )
-    assert result.returncode == 1
+    assert result.returncode == 5
     assert "the OAuth clients of Metabase are not deleted, as the level off asks" in result.stderr
 
 

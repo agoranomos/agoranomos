@@ -1,8 +1,10 @@
 import json
 import shlex
+import subprocess
 
 from services import LONG_RUNNING, ONE_SHOT, SERVER
 from stack_helpers import (
+    REPO_ROOT,
     LogEntries,
     NamesOnly,
     active_variant,
@@ -56,6 +58,37 @@ def test_long_running_services_are_healthy():
         assert service in running, f"{service} has no container"
         assert running[service]["State"] == "running", running[service]
         assert running[service]["Health"] in ("healthy", ""), running[service]
+
+
+def test_status_with_json_finds_every_service_ready(env):
+    # The output for agents (ADR-0062) on a real stack: what status --json says of each service
+    # agrees with docker compose ps, and each service of the stack is ready and active. The output
+    # holds no value of .env.
+    result = subprocess.run(
+        [str(REPO_ROOT / "agoranomos"), "status", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    found = leaked(secrets(env), [result.stdout, result.stderr])
+    assert not found, f"the output of status --json holds the values of {found}"
+    assert result.returncode == 0, f"status --json exited with {result.returncode}"
+    document = json.loads(result.stdout)
+    assert document["format_version"] == 1
+    assert (document["command"], document["exit_code"], document["ok"]) == ("status", 0, True)
+    assert document["mode"] == ("server" if SERVER else "local")
+    listed = {service["name"]: service for service in document["services"]}
+    running = containers()
+    for service in sorted(LONG_RUNNING | ONE_SHOT):
+        assert service in listed, f"status --json does not list {service}"
+        entry, container = listed[service], running[service]
+        assert entry["state"] == container["State"], entry
+        assert entry["health"] == (container["Health"] or None), entry
+        assert entry["exit_code"] == container["ExitCode"], entry
+        assert entry["ready"], entry
+        assert entry["active"], entry
 
 
 def test_one_shot_jobs_succeeded():
