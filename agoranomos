@@ -2353,13 +2353,36 @@ restore_signaled() {
   exit "$1"
 }
 
+# Put the registry of the content of the package in Metabase back as the backup has it (ADR-0018),
+# once the database of Metabase is restored, so that the setup jobs find the restored content and
+# make no second one, also on a new machine, whose volume metabase-content is empty. It runs in a
+# container of its own of metabase-init, as the user 65534 of the jobs, which keeps the file theirs
+# to write, and reads the copy on its standard input. A backup without the copy, as one that an
+# earlier release took, leaves the registry as it is. A failure is a warning: the
+# databases are back, and the first start makes the content again next to the restored one.
+restore_registry() {
+  registry_copy="$folder/metabase-content.json"
+  if [ ! -f "$registry_copy" ]; then
+    warn "the backup $restore_name holds no registry of the content of Metabase, as a backup that an earlier release took, or one taken before metabase-init first made the content, does not: the registry stays as it is, and on a new machine the first start makes the collection agoranomos again next to the restored one (docs/how-to/back-up-and-restore.md, Restore on a new server)"
+    return 0
+  fi
+  if compose run --rm --no-deps -T --entrypoint sh metabase-init -c \
+    'umask 022 && cat > /var/tmp/.agoranomos-content.json.restore && mv -f /var/tmp/.agoranomos-content.json.restore /var/tmp/agoranomos-content.json' \
+    < "$registry_copy"; then
+    say "Restored the registry of the content of Metabase from $restore_name."
+  else
+    warn "could not put back the registry of the content of Metabase from $restore_name: the first start makes the collection agoranomos again next to the restored one (docs/how-to/back-up-and-restore.md, Restore on a new server)"
+  fi
+}
+
 # Put databases back as a backup has them (ADR-0020). Nothing changes until the backup has passed
 # its check in the backup service, the images of its databases match those of the checkout, and
 # the person has said yes; then it removes what a mode left behind, stops every service but the
 # databases, runs db-init without the migrations of the core, restores each database as its
-# superuser inside its container, through
-# the socket, where the image trusts it, and starts the stack. The dump goes into the /tmp of the
-# container first, so that pg_restore reads a file. From the stop on, a failure or an interrupt
+# superuser inside its container, through the socket, where the image trusts it, with Metabase the
+# registry of the content of the package (restore_registry), and starts the stack. The dump goes
+# into the /tmp of the container first, so that pg_restore reads a file. From the stop on, a
+# failure or an interrupt
 # says which databases are back, that the services are stopped, and what to do (restore_exit).
 cmd_restore() {
   restore_name="" restore_only="" restore_only_given=0 restore_force=0 restore_yes=0
@@ -2545,6 +2568,9 @@ Check out the release that took it and restore there, or pass --force if you kno
     compose exec -T "$service" vacuumdb --username=postgres --analyze-only --quiet --dbname="$database" < /dev/null ||
       warn "ANALYZE of $database failed: it is restored, and its first queries may be slow"
   done
+  case " $databases " in
+    *" metabase "*) restore_registry ;;
+  esac
   restore_phase=restored
   say "Restored $databases from $restore_name. The backup also holds extensions.tar.gz, which restore leaves as it is. Starting the stack..."
   start_stack

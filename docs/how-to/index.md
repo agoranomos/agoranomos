@@ -7,6 +7,7 @@ How-to guides are short recipes for people who want to get a specific job done w
 - [Run agoranomos locally](run-locally.md): start the stack on your own machine or on another machine of yours through an SSH tunnel, sign in, update it, switch to separate workers, and give a service more memory.
 - [Deploy on a server](deploy-on-a-server.md): put Metabase on the internet over HTTPS, with Airflow behind an SSH tunnel and daily backups.
 - [Back up and restore](back-up-and-restore.md): take, schedule and copy backups, and restore them, also on a new server.
+- [Roll back a bad load](roll-back-a-load.md): put the statistics of campaigns, ad groups and ads back as they were before a load that brought wrong numbers, from the journals of restatements, and what such a rollback cannot undo.
 - [See the demo](see-the-demo.md): what the demo shows, how it stays up to date, and how to turn it off.
 - [Connect Google Ads](connect-google-ads.md): load the Google Ads accounts of your business every day, with the exchange rates of the Bank of Italy, of the National Bank of Kazakhstan and of the ECB, as a service account of your own Google Cloud project. The long-running test stand of the project loads real accounts with it since 24 November 2026.
 - [Connect Meta](connect-meta.md): load the Meta ad accounts of your business every day, through an app and a system user of your own business portfolio. The long-running test stand of the project loads real accounts with it since 25 November 2026.

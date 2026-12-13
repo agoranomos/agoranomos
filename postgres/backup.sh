@@ -19,10 +19,12 @@
 # A backup is a folder of BACKUP_ROOT named after the time of its start in UTC, such as
 # 20261011T030012Z. It holds the dump of each database (pg_dump, custom format, zstd), the global
 # objects of each instance without passwords, for reference only (db-init creates the roles), an
-# archive of the extensions folder, SHA256SUMS and manifest.json, which says whether the schedule
-# took it or a person did, and for the backup that ./agoranomos up takes before migrations of the
-# core, which ones. It is written as .partial-<name> and renamed when it is complete, so a
-# folder with the name of a backup is a complete one. latest.json says how the last run went.
+# archive of the extensions folder, a copy of the registry of the content of the package in
+# Metabase when the setup jobs have written one (ADR-0018), SHA256SUMS and manifest.json, which
+# says whether the schedule took it or a person did, and for the backup that ./agoranomos up takes
+# before migrations of the core, which ones. It is written as .partial-<name> and renamed when it
+# is complete, so a folder with the name of a backup is a complete one. latest.json says how the
+# last run went.
 # Every file is readable by its owner only. The schedule also publishes, every minute, the status
 # of the backups for the watcher of Airflow, in STATUS_FILE, which every user may read: times and
 # the result of the last run, no name and no path (ADR-0045). The retention removes scheduled
@@ -35,6 +37,10 @@ set -eu
 
 BACKUP_ROOT=${BACKUP_ROOT:-/backups}
 EXTENSIONS=${EXTENSIONS:-/opt/agoranomos/extensions}
+# The registry of the content of the package in Metabase (ADR-0018), on the volume
+# metabase-content, which compose.yaml mounts here read-only: the entity IDs of the items that the
+# setup jobs made, without which a restore onto a new machine makes the content a second time.
+CONTENT_REGISTRY=${CONTENT_REGISTRY:-/run/lock/agoranomos-content.json}
 STARTED_FILE=${STARTED_FILE:-/tmp/backup-started}
 # On the volume backup-status, which compose.yaml mounts on /var/tmp here and read-only in the
 # Airflow services.
@@ -179,7 +185,25 @@ abort() {
 }
 
 write_checksums() {
-  (cd "$partial" && sha256sum -- *.dump *.sql extensions.tar.gz > SHA256SUMS)
+  (
+    cd "$partial"
+    set -- *.dump *.sql extensions.tar.gz
+    if [ -f metabase-content.json ]; then set -- "$@" metabase-content.json; fi
+    sha256sum -- "$@" > SHA256SUMS
+  )
+}
+
+# The copy of the registry of the content of the package in Metabase (ADR-0018), taken after the
+# dump of Metabase: an item that a setup job makes while the dump runs is then in the registry and
+# not in the dump, and the job makes it again after a restore, while the other order would leave an
+# item in the dump that no registry names, which the job would make a second time. Without a
+# registry, as before the first start of metabase-init, the backup holds none, and says so.
+copy_registry() {
+  if [ -f "$CONTENT_REGISTRY" ]; then
+    cp -- "$CONTENT_REGISTRY" "$partial/metabase-content.json"
+  else
+    say "no registry of the content of Metabase yet, $CONTENT_REGISTRY: metabase-init has not made the content, and the backup holds no registry"
+  fi
 }
 
 # Write manifest.json: who took the backup (scheduled or manual), why and before which migrations
@@ -332,6 +356,7 @@ take_backup() {
     database=${entry%%:*} host=${entry#*:}
     step "the dump of $database" dump_database "$database" "$host"
   done
+  step "the copy of the registry of the content of Metabase" copy_registry
   step "the globals of warehouse-db" pg_dumpall --host="$WAREHOUSE_HOST" --username=backup \
     --database=warehouse --globals-only --no-role-passwords --file="$partial/globals-warehouse-db.sql"
   step "the globals of platform-db" pg_dumpall --host="$PLATFORM_HOST" --username=backup \
