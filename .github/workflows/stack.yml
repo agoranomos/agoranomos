@@ -17,6 +17,9 @@ name: Stack
 # the transform of test_dbt_metadata.py and starts the stack again, the start after the first run
 # of the transform that a deployment has, before the stack tests, which it runs with -m "not demo":
 # the tests that need the demo carry the mark demo (pyproject.toml), and skip without it.
+# Each job lists in AGORANOMOS_STACK_CONDITIONS the conditions that hold in it, such as no-demo or
+# local-mode: a stack test that skips for another condition, or for none, fails, so that a
+# regression that turns a test into a skip fails its job (tests/stack/skips.py, #529).
 # The test files are in six groups, which tests/stack/parts.py lists, balanced by their time
 # (ADR-0052), and each job of local mode with the demo and of server mode runs a selection of them
 # on a stack of its own. A pull request runs each file once: one job for each of the six
@@ -141,6 +144,10 @@ jobs:
     env:
       # renovate: datasource=github-releases depName=docker/compose
       COMPOSE_VERSION: v5.8.1
+      # The conditions of the job that explain a skip of a stack test (tests/stack/skips.py, #529):
+      # while this variable is set, a skip for another condition, or for none, fails the tests, and
+      # conftest.py stops when the conditions that .env shows differ from those listed here.
+      AGORANOMOS_STACK_CONDITIONS: ai-access-on airflow-mcp-on local-mode no-ops opt-in ${{ matrix.variant == 'local' && 'local-executor' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -256,6 +263,8 @@ jobs:
     env:
       # renovate: datasource=github-releases depName=docker/compose
       COMPOSE_VERSION: v5.8.1
+      # The conditions of the job that explain a skip, as in the job local.
+      AGORANOMOS_STACK_CONDITIONS: ai-access-on airflow-mcp-on local-executor local-mode no-ai-profile no-demo no-ops opt-in
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -364,6 +373,8 @@ jobs:
     env:
       # renovate: datasource=github-releases depName=docker/compose
       COMPOSE_VERSION: v5.8.1
+      # The conditions of the job that explain a skip, as in the job local.
+      AGORANOMOS_STACK_CONDITIONS: ai-access-on airflow-mcp-off local-executor no-ai-profile opt-in warehouse-mcp-off
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

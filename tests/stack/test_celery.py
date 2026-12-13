@@ -3,6 +3,7 @@
 import json
 
 import pytest
+import skips
 from services import DEMO
 from stack_helpers import (
     active_variant,
@@ -14,9 +15,10 @@ from stack_helpers import (
     rendered,
 )
 
-pytestmark = pytest.mark.skipif(
+pytestmark = skips.skipif(
     active_variant() != "celery",
-    reason="the broker and the worker need COMPOSE_FILE=compose.yaml:compose.celery.yaml",
+    "local-executor",
+    "the broker and the worker need COMPOSE_FILE=compose.yaml:compose.celery.yaml",
 )
 
 

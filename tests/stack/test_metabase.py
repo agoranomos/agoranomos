@@ -12,6 +12,7 @@ agoranomos, which the run of metabase-init that follows puts back to View.
 import time
 
 import pytest
+import skips
 from ai_switches import ALLOWED_ON, readings, switches_on
 from metabase_content import get, group_ids, item, put, run_job
 from services import AI_ON
@@ -217,9 +218,10 @@ def test_the_mcp_endpoint_follows_the_level(metabase_url, session, path):
     assert answers == expected, f"POST {path}: {answers}"
 
 
-@pytest.mark.skipif(
+@skips.skipif(
     AI_ON,
-    reason="the MCP server is on: Metabase lets clients register inside the stack, and the proxy "
+    "ai-access-on",
+    "the MCP server is on: Metabase lets clients register inside the stack, and the proxy "
     "of server mode closes the registration (test_server, ADR-0031)",
 )
 def test_no_oauth_client_can_register(metabase_url):
@@ -271,7 +273,10 @@ def test_the_rules_of_passwords_are_those_of_env(env, properties):
     rules = {"strong-enough": {"total": 15}, "": {"total": 6, "digit": 1}}
     setting = env.get("METABASE_PASSWORD_COMPLEXITY") or ""
     if setting not in rules:
-        pytest.skip("METABASE_PASSWORD_COMPLEXITY is set to a value that this test has no rule for")
+        skips.skip(
+            "own-settings",
+            "METABASE_PASSWORD_COMPLEXITY is set to a value that this test has no rule for",
+        )
     assert properties["password-complexity"] == rules[setting]
 
 

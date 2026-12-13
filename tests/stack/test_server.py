@@ -10,6 +10,7 @@ headers, never a body that could hold a secret.
 import json
 
 import pytest
+import skips
 from services import SERVER
 from stack_helpers import (
     NamesOnly,
@@ -24,7 +25,7 @@ from stack_helpers import (
     site_session,
 )
 
-pytestmark = pytest.mark.skipif(not SERVER, reason="server mode is off: .env selects no server")
+pytestmark = skips.skipif(not SERVER, "local-mode", "server mode is off: .env selects no server")
 
 WAREHOUSE_NAME = "agoranomos warehouse"
 
@@ -34,7 +35,7 @@ def test_server_mode_runs_the_network_of_the_proxy_with_ipv6(env):
     # client as it sees that of each IPv4 client (ADR-0023). A deployment that set it to false on
     # purpose is not tested here.
     if env.get("AGORANOMOS_IPV6") == "false":
-        pytest.skip("AGORANOMOS_IPV6=false in .env")
+        skips.skip("own-settings", "AGORANOMOS_IPV6=false in .env")
     assert env.get("AGORANOMOS_IPV6") == "true"
     network = f"{env.get('COMPOSE_PROJECT_NAME') or 'agoranomos'}_default"
     [details] = json.loads(docker("network", "inspect", network).stdout)
