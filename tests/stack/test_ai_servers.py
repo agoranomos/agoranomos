@@ -8,6 +8,7 @@ warehouse and the Airflow user ai with the role Viewer. They print tool names, s
 never a value of .env.
 """
 
+import itertools
 import json
 import subprocess
 from typing import Any
@@ -19,8 +20,17 @@ from stack_helpers import REPO_ROOT, SecretHeaders, compose, http_json, warehous
 
 pytestmark = skips.skipif(not AI_SERVERS, "no-ai-profile", ".env does not list the ai profile")
 
-# The tools of ai/tools.yaml.
-WAREHOUSE_TOOLS = {"list_tables", "describe_table", "execute_sql"}
+# The tools of ai/tools.yaml, and those of a fixed statement, which say that they only read.
+WAREHOUSE_TOOLS = {"list_tables", "describe_table", "list_metrics", "stats_by", "execute_sql"}
+READ_ONLY_TOOLS = WAREHOUSE_TOOLS - {"execute_sql"}
+# The grains of stats_by and their marts, and the dimensions that a grain lacks (ADR-0043).
+GRAINS = {
+    "campaigns": "ad_stats_campaign_daily",
+    "ad_groups": "ad_stats_ad_group_daily",
+    "ads": "ad_stats_ad_daily",
+}
+DIMENSIONS = ("day", "week", "month", "platform", "client", "account", "campaign", "ad_group", "ad")
+BELOW = {"campaigns": {"ad_group", "ad"}, "ad_groups": {"ad"}, "ads": set()}
 # The mart that the demo fills, which ai_reader reads.
 MART = "marts.ad_stats_campaign_daily"
 # The relations of marts, as the superuser sees them: the views over the core (ADR-0037).
@@ -75,7 +85,11 @@ class Session:
         pytest.fail(f"the server ended before it answered {method}: {self.process.stderr.read()}")
 
     def tools(self) -> set[str]:
-        return {tool["name"] for tool in self.request("tools/list", {})["tools"]}
+        return set(self.listed())
+
+    def listed(self) -> dict[str, dict[str, Any]]:
+        """The tools that the server lists, by name."""
+        return {tool["name"]: tool for tool in self.request("tools/list", {})["tools"]}
 
     def call(self, tool: str, arguments: dict[str, Any]) -> tuple[bool, str]:
         """Call a tool: whether the server reports an error, and the text of its answer, one line
@@ -129,6 +143,32 @@ def test_the_warehouse_server_offers_the_tools_of_the_repository(warehouse_serve
     assert warehouse_server.tools() == WAREHOUSE_TOOLS
 
 
+def test_the_tools_of_a_fixed_statement_say_that_they_only_read(warehouse_server):
+    # ADR-0043: readOnlyHint. Toolbox 1.19.0 lists the annotations of ai/tools.yaml; execute_sql
+    # keeps its default, as only the role keeps it from writing.
+    listed = warehouse_server.listed()
+    for name in READ_ONLY_TOOLS:
+        assert listed[name]["annotations"]["readOnlyHint"] is True, name
+        assert listed[name]["annotations"]["openWorldHint"] is False, name
+    assert listed["execute_sql"].get("annotations", {}).get("readOnlyHint") is not True
+
+
+def test_list_metrics_returns_the_definitions_of_the_warehouse(warehouse_server, env):
+    # The view of C9 holds one row for each metric of Metabase, from the YAML of dbt, whatever data
+    # the marts hold.
+    rows = warehouse_server.rows("list_metrics", {})
+    keys = sorted(f"{row['mart']}.{row['metric_name']}" for row in rows)
+    expected = warehouse_output(
+        env, "SELECT mart || '.' || metric_name FROM marts.metric_definitions"
+    ).split()
+    assert keys == sorted(expected)
+    assert all(row["sql_formula"] and row["description"] for row in rows)
+    for grain, mart in GRAINS.items():
+        some = warehouse_server.rows("list_metrics", {"grain": grain})
+        assert some, grain
+        assert {row["mart"] for row in some} == {mart}
+
+
 def test_the_warehouse_server_lists_the_marts_and_nothing_else(warehouse_server, env):
     # ADR-0043: ai_reader reads the views of marts, and not staging, whose views stand over a raw
     # layer that is to be erased. The default privileges of transformer give it each new view.
@@ -156,6 +196,163 @@ def test_the_warehouse_server_reads_a_mart_and_describes_it(warehouse_server, en
     columns = warehouse_server.rows("describe_table", {"schema_name": schema, "table_name": table})
     assert columns
     assert all(column["description"] for column in columns)
+
+
+def last_week(env) -> tuple[str, str]:
+    """The last seven whole days of the statistics of the campaigns."""
+    last = warehouse_output(
+        env,
+        f"SELECT max(report_date) FROM {MART} WHERE NOT is_partial_day",  # noqa: S608 (a constant)
+    )
+    first = warehouse_output(env, f"SELECT date '{last}' - 6")
+    return first, last
+
+
+def close(found: Any, expected: Any) -> bool:
+    """Whether a number of a tool is that of the warehouse, to the six decimals of the rounding."""
+    if found is None or expected is None:
+        return found is None and expected is None
+    return abs(float(found) - float(expected)) <= 1e-6 * max(1.0, abs(float(expected)))
+
+
+# The numbers mean something once the marts hold the rows of the demo, which no load changes
+# while a test compares two answers.
+@pytest.mark.demo
+@pytest.mark.usefixtures("daily_load_paused")
+@pytest.mark.parametrize("grain", list(GRAINS))
+def test_stats_by_gives_the_numbers_of_the_definitions(warehouse_server, env, grain):
+    # One number for one question (ADR-0043): each metric of stats_by is the sql_formula of
+    # list_metrics over the same rows, which execute_sql runs, and its sums those of the mart over
+    # the whole days. On the mart of the campaigns the formula leaves out the partial days itself,
+    # and the sums of stats_by leave them out too.
+    first, last = last_week(env)
+    mart = GRAINS[grain]
+    definitions = warehouse_server.rows("list_metrics", {"grain": grain})
+    found = warehouse_server.rows(
+        "stats_by",
+        {
+            "grain": grain,
+            "dimension": "platform",
+            "format": "long",
+            "date_from": first,
+            "date_to": last,
+            "limit": 500,
+        },
+    )
+    assert found
+    formulas = ", ".join(f"{row['sql_formula']} AS {row['metric_name']}" for row in definitions)
+    # The whole days of a mart: those of the campaigns leave out is_partial_day.
+    whole = "filter (where not is_partial_day)" if grain == "campaigns" else ""
+    sql = (
+        f"SELECT platform, sum(spend_reporting) {whole} AS spend_reporting, {formulas}"  # noqa: S608 (the definitions of the view and constants of this file)
+        f" FROM marts.{mart} WHERE report_date BETWEEN '{first}' AND '{last}'"
+        f" GROUP BY platform HAVING count(*) {whole} > 0"
+    )
+    expected = {row["platform"]: row for row in warehouse_server.rows("execute_sql", {"sql": sql})}
+    assert {row["platform"] for row in found} == set(expected)
+    for row in found:
+        assert row["total_groups"] == len(expected)
+        assert row["days"] <= 7
+        wanted = expected[row["platform"]]
+        for definition in definitions:
+            name = definition["metric_name"]
+            assert close(row[name], wanted[name]), (grain, row["platform"], name)
+        assert close(row["spend_reporting"], wanted["spend_reporting"]), row["platform"]
+
+
+@pytest.mark.demo
+def test_stats_by_answers_each_allowed_combination(warehouse_server, env):
+    first, last = last_week(env)
+    for grain, dimension, form in itertools.product(GRAINS, DIMENSIONS, ("short", "long")):
+        arguments = {
+            "grain": grain,
+            "dimension": dimension,
+            "format": form,
+            "date_from": first,
+            "date_to": last,
+            "limit": 3,
+        }
+        failed, text = warehouse_server.call("stats_by", arguments)
+        if dimension in BELOW[grain]:
+            # A dimension below the grain names a column that its mart does not have.
+            assert failed, arguments
+            assert "does not exist" in text, text
+            continue
+        assert not failed, f"{arguments}: {text}"
+        rows = [json.loads(item) for item in text.splitlines() if item]
+        assert 0 < len(rows) <= 3, arguments
+        for row in rows:
+            assert "ctr" in row, arguments
+            assert "total_groups" in row, arguments
+            assert ("days" in row) == (form == "long"), arguments
+            if form == "short":
+                # The short format names a group; the long one adds its IDs.
+                assert not [key for key in row if key.endswith("_id")], arguments
+
+
+@pytest.mark.demo
+@pytest.mark.usefixtures("daily_load_paused")
+def test_stats_by_returns_fifty_groups_unless_told_otherwise(warehouse_server, env):
+    first, last = warehouse_output(
+        env,
+        f"SELECT min(report_date), max(report_date) FROM {MART}"  # noqa: S608 (a constant)
+        " WHERE NOT is_partial_day",
+    ).split("|")
+    days = int(
+        warehouse_output(
+            env,
+            f"SELECT count(DISTINCT report_date) FROM {MART} WHERE NOT is_partial_day",  # noqa: S608 (a constant)
+        )
+    )
+    rows = warehouse_server.rows(
+        "stats_by", {"dimension": "day", "date_from": first, "date_to": last}
+    )
+    assert len(rows) == min(days, 50)
+    assert {row["total_groups"] for row in rows} == {days}
+    dates = [row["report_date"] for row in rows]
+    assert dates == sorted(dates)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "refusal"),
+    [
+        # The template parameters take the words of their lists alone, before any SQL is built.
+        ({"dimension": "platform; DROP TABLE marts.ad_platforms"}, "is not an allowed value"),
+        ({"dimension": "platform", "grain": "ad_stats_campaign_daily"}, "is not an allowed value"),
+        ({"dimension": "platform", "format": "csv"}, "is not an allowed value"),
+        ({"dimension": "campaign_name"}, "is not an allowed value"),
+        # The limit has a maximum.
+        ({"dimension": "day", "limit": 501}, "above the maximum value"),
+        ({"dimension": "day", "limit": 0}, "under the minimum value"),
+        # A bound value is a value, never SQL: an account that does not exist has no rows, and a
+        # day that is not a date fails as a date.
+        (
+            {"dimension": "day", "date_from": "2026-01-01'; --"},
+            "invalid input syntax for type date",
+        ),
+    ],
+)
+def test_stats_by_refuses_what_its_lists_and_bounds_do_not_hold(
+    warehouse_server, arguments, refusal
+):
+    failed, text = warehouse_server.call(
+        "stats_by", {"date_from": "2026-01-01", "date_to": "2026-01-31", **arguments}
+    )
+    assert failed, f"{arguments} passed: {text}"
+    assert refusal in text, text
+
+
+def test_stats_by_binds_the_account(warehouse_server):
+    rows = warehouse_server.rows(
+        "stats_by",
+        {
+            "dimension": "account",
+            "date_from": "2000-01-01",
+            "date_to": "2100-12-31",
+            "account_id": "1' OR '1' = '1",
+        },
+    )
+    assert rows == []
 
 
 @pytest.mark.parametrize(

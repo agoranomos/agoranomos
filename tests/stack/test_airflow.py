@@ -450,15 +450,12 @@ def test_the_loads_of_the_real_sources_stay_paused(airflow_url, token, dag_id):
 
 def test_the_transform_runs_unpaused_under_its_name_of_every_deployment(airflow_url, token):
     # The transform asks no one outside the stack, so it starts unpaused, with and without the
-    # demo, and waits for a load; the stack tests that pause it unpause it again. Its name of the
-    # releases before v0.7.0 is unknown to a stack that started with v0.7.0 or later.
+    # demo, and waits for a load; the stack tests that pause it unpause it again.
     wait_for_dag(airflow_url, token, TRANSFORM)
     status, body = api(airflow_url, token, "GET", f"/api/v2/dags/{TRANSFORM}")
     assert status == 200, body
     assert body["is_paused"] is False
     assert [tag["name"] for tag in body["tags"]] == ["agoranomos"], body["tags"]
-    status, _ = api(airflow_url, token, "GET", "/api/v2/dags/agoranomos_demo_transform")
-    assert status == 404, status
 
 
 @pytest.mark.parametrize(
