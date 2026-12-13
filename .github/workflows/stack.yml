@@ -524,10 +524,11 @@ jobs:
     if: ${{ needs.changes.outputs.stack == 'true' && github.event_name != 'pull_request' }}
     # arm64, as the reference server of the project, a Hetzner CAX21; the job no-demo has amd64.
     runs-on: ubuntu-24.04-arm
-    # The steps of the job no-demo, which took 41 to 43 minutes, with the build of the image of
-    # Caddy, the tests of server mode and the round trip of a backup of the job server, about 3
-    # minutes. An estimate until the runs of this job measure it (14 December 2026).
-    timeout-minutes: 120
+    # The steps of the job no-demo, with the build of the image of Caddy, the tests of server mode
+    # and the round trip of a backup of the job server. It took 46 minutes in its first run, on 14
+    # December 2026 (49160138710): 8 for the empty model, 24 and 8 for the two runs of the stack
+    # tests, and 3 for the round trip. The job gets the timeout of the job no-demo.
+    timeout-minutes: 90
     permissions:
       contents: read
     env:
