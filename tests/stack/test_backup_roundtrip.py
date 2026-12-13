@@ -18,6 +18,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import skips
 from airflow_api import api
 from services import DEMO
 from stack_helpers import (
@@ -101,7 +102,7 @@ def collection_names(metabase_url, session) -> set[str]:
     return {item["name"] for item in collections}
 
 
-@pytest.mark.skipif(STEP != "before", reason="only in the first step of the round trip")
+@skips.skipif(STEP != "before", "opt-in", "only in the first step of the round trip")
 def test_before_the_backup_leave_a_mark_in_each_database(
     env, airflow_url, token, metabase_url, session
 ):
@@ -140,7 +141,7 @@ def test_before_the_backup_leave_a_mark_in_each_database(
     )
 
 
-@pytest.mark.skipif(STEP != "live", reason="only in the restore into the running stack")
+@skips.skipif(STEP != "live", "opt-in", "only in the restore into the running stack")
 def test_a_restore_of_metabase_into_the_running_stack_goes_back_to_the_backup(
     env, metabase_url, session
 ):
@@ -180,7 +181,7 @@ def test_a_restore_of_metabase_into_the_running_stack_goes_back_to_the_backup(
     assert sorted(rows) == sorted([saved["mark"], later])
 
 
-@pytest.mark.skipif(STEP != "after", reason="only in the second step of the round trip")
+@skips.skipif(STEP != "after", "opt-in", "only in the second step of the round trip")
 def test_after_the_restore_each_mark_is_back_and_the_admin_signs_in(
     env, airflow_url, token, metabase_url, session
 ):
@@ -197,7 +198,7 @@ def test_after_the_restore_each_mark_is_back_and_the_admin_signs_in(
     assert f"Round trip {saved['mark']}" in collection_names(metabase_url, session)
 
 
-@pytest.mark.skipif(STEP != "after", reason="only in the second step of the round trip")
+@skips.skipif(STEP != "after", "opt-in", "only in the second step of the round trip")
 def test_after_the_restore_the_core_has_its_owner_rights_partitions_and_freeze(env):
     saved = json.loads(MARKS.read_text(encoding="utf-8"))
     assert warehouse_output(env, CORE_CATALOG) == saved["core"]

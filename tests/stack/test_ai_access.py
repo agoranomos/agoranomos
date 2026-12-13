@@ -19,12 +19,13 @@ import urllib.request
 
 import ai_access
 import pytest
+import skips
 from metabase_content import another_account, get, group_ids, run_job, warehouse_database_id
 from services import AI_LEVEL, AI_ON, SERVER
 from stack_helpers import REPO_ROOT, Secret, SecretHeaders, leaked
 from stack_helpers import secrets as env_secrets
 
-pytestmark = pytest.mark.skipif(not AI_ON, reason="AI access in Metabase is off in .env")
+pytestmark = skips.skipif(not AI_ON, "ai-access-off", "AI access in Metabase is off in .env")
 
 
 @pytest.fixture(scope="module")

@@ -40,6 +40,7 @@ from typing import Any
 
 import metadata
 import pytest
+import skips
 from agoranomos_pipelines import watcher
 from agoranomos_pipelines.demo import platforms
 from airflow_api import (
@@ -73,8 +74,8 @@ pytestmark = [pytest.mark.demo, pytest.mark.transform]
 STEP = os.environ.get("AGORANOMOS_UPGRADE", "")
 FOUND = Path(os.environ.get("AGORANOMOS_UPGRADE_FILE", "/nonexistent"))
 SUMMARY = os.environ.get("AGORANOMOS_UPGRADE_SUMMARY", "")
-before_only = pytest.mark.skipif(STEP != "before", reason="only before the upgrade")
-after_only = pytest.mark.skipif(STEP != "after", reason="only after the upgrade")
+before_only = skips.skipif(STEP != "before", "opt-in", "only before the upgrade")
+after_only = skips.skipif(STEP != "after", "opt-in", "only after the upgrade")
 
 MIGRATIONS = REPO_ROOT / "postgres" / "migrations"
 MARTS = sorted(path.stem for path in (REPO_ROOT / "dbt" / "models" / "marts").glob("*.sql"))

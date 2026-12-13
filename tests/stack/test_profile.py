@@ -36,6 +36,7 @@ from typing import Any
 import advertising as ad
 import metabase_init
 import pytest
+import skips
 import synthetic
 from airflow_api import api, trigger, unpause, wait_for_run
 from metabase_content import item, warehouse_database_id
@@ -51,9 +52,10 @@ from stack_helpers import (
 )
 
 PROFILE = os.environ.get("AGORANOMOS_PROFILE", "")
-pytestmark = pytest.mark.skipif(
+pytestmark = skips.skipif(
     PROFILE not in synthetic.PROFILES,
-    reason="AGORANOMOS_PROFILE names no profile of tests/stack/synthetic.py",
+    "opt-in",
+    "AGORANOMOS_PROFILE names no profile of tests/stack/synthetic.py",
 )
 # The threshold of a card at the scale of a profile (ADR-0037): above it the card moves to an
 # aggregate.

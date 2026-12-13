@@ -20,6 +20,7 @@ import time
 from datetime import UTC, datetime
 
 import pytest
+import skips
 from services import OPS
 from stack_helpers import (
     REPO_ROOT,
@@ -127,7 +128,7 @@ def test_status_names_the_last_backup_and_lists_it_as_one_by_hand(taken):
     assert re.search(rf"^  {taken}: \d+ KiB, 0 days old$", output, re.M)
 
 
-@pytest.mark.skipif(not OPS, reason="the ops profile is off: no backup service runs")
+@skips.skipif(not OPS, "no-ops", "the ops profile is off: no backup service runs")
 def test_the_backup_service_runs_as_the_owner_of_the_checkout_and_is_healthy():
     container = containers()["backup"]
     assert container["State"] == "running"
@@ -160,15 +161,16 @@ def service_started_at() -> datetime:
     return datetime.fromisoformat(started).astimezone(UTC).replace(microsecond=0)
 
 
-@pytest.mark.skipif(not OPS, reason="the ops profile is off: no backup service runs")
+@skips.skipif(not OPS, "no-ops", "the ops profile is off: no backup service runs")
 def test_the_backup_service_takes_a_scheduled_backup_by_itself():
     # With no scheduled backup yet, the first is due at once (ADR-0020), so it comes within
     # minutes of the start, with no help from this test. It must be one that this container took:
     # a stand that has run before holds older ones, and the first is then not due at the start.
     started = service_started_at()
     if any(backup_time(name) < started for name in scheduled_backups()):
-        pytest.skip(
-            "a scheduled backup from before this start exists: the first is not due at once"
+        skips.skip(
+            "own-data",
+            "a scheduled backup from before this start exists: the first is not due at once",
         )
     deadline = time.monotonic() + 300
     taken = []
@@ -185,9 +187,10 @@ def test_the_backup_service_takes_a_scheduled_backup_by_itself():
     assert latest()["last_scheduled_local"]
 
 
-@pytest.mark.skipif(
+@skips.skipif(
     not RESTORE_TESTS,
-    reason="it runs a restore: set AGORANOMOS_RESTORE_TESTS=1 on a stack that may lose its data",
+    "opt-in",
+    "it runs a restore: set AGORANOMOS_RESTORE_TESTS=1 on a stack that may lose its data",
 )
 @pytest.mark.parametrize("damage", ["truncated", "truncated with its checksum"])
 def test_restore_refuses_a_damaged_backup_and_changes_nothing(env, taken, damage):
