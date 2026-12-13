@@ -18,12 +18,10 @@ The daily load reads the journal: it takes, for each account, the days after the
 load took, and at least the reload window of the platform. The rates of demo_fx also take their
 history again, with the kind history, when the core lacks rates into the reporting currency on days
 whose loads it has accepted, as after a change of AGORANOMOS_REPORTING_CURRENCY
-(agoranomos_pipelines/rates.py). A dataset that a release before v0.5 loaded, with its merges and
-its journal _agoranomos_reloads, is dropped by the next load, which loads the history again
-(start_over). The short cycle of the current day loads demo_search alone, the platform in the shape
-of Google Ads, as a load of the kind intraday (load_intraday, ADR-0051): the statistics of its
-campaigns on the current day of each account, and on the day before while no whole load covers it,
-with the journal and no list."""
+(agoranomos_pipelines/rates.py). The short cycle of the current day loads demo_search alone, the
+platform in the shape of Google Ads, as a load of the kind intraday (load_intraday, ADR-0051): the
+statistics of its campaigns on the current day of each account, and on the day before while no whole
+load covers it, with the journal and no list."""
 
 from __future__ import annotations
 
@@ -51,7 +49,6 @@ from agoranomos_pipelines.loads import (
     LOAD_HINTS,
     LOADED,
     LOADS,
-    OLD_JOURNAL,
     TEXT,
     WINDOW,
     credentials,  # noqa: F401 (the DAGs of the demo mask the password of loader through it)
@@ -327,49 +324,11 @@ def build(
     return resources
 
 
-def in_earlier_shape(pipeline) -> bool:
-    """Whether a release before v0.5 loaded the dataset of a pipeline: it holds the journal of
-    those releases, _agoranomos_reloads, which every load of the demo wrote from v0.2.0 on, and its
-    facts were merged in place, so a row of a fact carries the id of the load that last wrote it
-    and not of the newest load that covers its day, which the staging models read now."""
-    with pipeline.sql_client() as client:
-        rows = client.execute_sql(
-            "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = %s AND tablename = %s",
-            pipeline.dataset_name,
-            OLD_JOURNAL,
-        )
-    return bool(rows and rows[0][0])
-
-
-def start_over(pipeline) -> None:
-    """Drop every table of the dataset of a platform and of its staging dataset, in one
-    transaction, as their owner, the loader role: those of dlt with them, so the next run of the
-    pipeline starts as on a new warehouse. CASCADE takes the views of staging over the tables,
-    which the next run of the transform builds again; the marts keep their data until then."""
-    schemas = (pipeline.dataset_name, f"{pipeline.dataset_name}_staging")
-    with pipeline.sql_client() as client:
-        # PostgreSQL quotes the names (%I); psycopg2 reads %% as % when it is given values.
-        statements = client.execute_sql(
-            "SELECT format('DROP TABLE IF EXISTS %%I.%%I CASCADE', schemaname, tablename) "
-            "FROM pg_catalog.pg_tables WHERE schemaname IN (%s, %s) ORDER BY 1",
-            *schemas,
-        )
-        with client.begin_transaction():
-            for (statement,) in statements or ():
-                client.execute_sql(statement)
-    log.info(
-        "%s was loaded by a release before v0.5: dropped its %d tables, to load its history again",
-        pipeline.dataset_name,
-        len(statements or ()),
-    )
-
-
 def last_loads(code: str) -> dict[str, tuple[date, date]] | None:
     """What the whole loads of a platform recorded of each account (recorded()), or None when its
-    dataset holds no complete load, or was loaded by a release before v0.5, whose next load starts
-    over."""
+    dataset holds no complete load."""
     with open_pipeline(code) as pipeline:
-        if not has_loads(pipeline) or in_earlier_shape(pipeline):
+        if not has_loads(pipeline):
             return None
         return recorded(pipeline)
 
@@ -392,8 +351,6 @@ def rates_history(code: str) -> date | None:
     if code != RATES:
         return None
     with open_pipeline(code) as pipeline:
-        if in_earlier_shape(pipeline):
-            return None
         return rates.history_from(pipeline, code)
 
 
@@ -432,12 +389,10 @@ def load(
     of the entities of each account, record the window of each account in _agoranomos_loads, with
     the kind history for the accounts of history, or every account without first (journal), and
     return the rows of each table of the platform that dlt reports, not those of dlt nor the
-    journal. A dataset that a release before v0.5 loaded is dropped first (start_over)."""
+    journal."""
     platform = PLATFORMS[code]
     os.environ.update(DLT_SETTINGS)
     with open_pipeline(code) as pipeline:
-        if in_earlier_shape(pipeline):
-            start_over(pipeline)
         resources = build(code, now, first=first, skip=skip)
         # In the same run as the facts and the lists, so under the same _dlt_load_id: a load that
         # does not end whole has no row in _dlt_loads, and its window is read by nobody.
@@ -467,7 +422,7 @@ def load_daily(code: str, now: datetime) -> dict[str, int]:
     """The daily load of a platform (ADR-0025): for each account, the days of the reload window of
     the platform to yesterday of the account, starting a day earlier for each missed load, from the
     last day that a whole load took (windows.daily_window). A platform whose dataset holds no load
-    yet, or was loaded by a release before v0.5, gets its history, and an account that no load has
+    yet gets its history, and an account that no load has
     recorded, the days of the history. The rates of demo_fx start earlier still, as a load of
     history, when the core needs their history again (rates_history)."""
     platform = PLATFORMS[code]
@@ -504,9 +459,8 @@ def load_intraday(now: datetime) -> dict[str, int] | None:
     and on the day before while no whole load covers it, so far at now (search.intraday_stats),
     into campaign_stats, with a row of the kind intraday for each account in _agoranomos_loads, in
     one run, and no list, as the short cycle of Google Ads takes none. Return the rows that dlt
-    reports, or None when no account has had a whole load yet, or the dataset was loaded by a
-    release before v0.5, whose next daily load starts over: such a load waits for the daily load,
-    and writes nothing."""
+    reports, or None when no account has had a whole load yet: such a load waits for the daily
+    load, and writes nothing."""
     code = INTRADAY_PLATFORM
     platform = PLATFORMS[code]
     last = last_loads(code)

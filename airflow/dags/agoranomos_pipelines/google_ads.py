@@ -43,9 +43,7 @@ its own _dlt_load_id and records the window of each account in _agoranomos_loads
 and the staging models read, of the loads that the run of the transform pinned, the lists of the
 newest load of each account, and, for each account and day, the rows of the newest load whose
 window covers the day, so the days of a window are replaced whole, empty or not (ADR-0038,
-ADR-0046). A dataset that a release before v0.5 loaded has no
-_agoranomos_loads, so the next load of each account takes its usual window, the history follows,
-and the rows of the earlier loads stay unread.
+ADR-0046).
 
 The last day that the core accepted for an account is the end of its newest accepted load in
 core.loads, which loader may read (ADR-0038). While the core has accepted no load of the account,

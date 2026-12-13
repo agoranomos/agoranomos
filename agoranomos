@@ -2317,9 +2317,9 @@ SQL
 # nothing to apply takes one look at the warehouse longer. When some wait and the warehouse holds
 # data, it takes a backup by hand, as backup does, whose manifest names them; a warehouse that holds
 # no data, such as on the first start, has nothing that a migration could change, and gets none. A
-# warehouse of v0.4.x has no core.schema_migrations, so every migration waits for it. When the backup
-# or a look at the warehouse fails, up stops before db-init runs, so no migration is applied without
-# a backup. A checkout without migrations has nothing to apply.
+# warehouse without core.schema_migrations has applied none, so every migration waits. When the
+# backup or a look at the warehouse fails, up stops before db-init runs, so no migration is applied
+# without a backup. A checkout without migrations has nothing to apply.
 backup_before_migrations() {
   checkout_migrations=$(migration_files)
   [ -n "$checkout_migrations" ] || return 0
