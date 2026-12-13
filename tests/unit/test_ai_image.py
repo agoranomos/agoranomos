@@ -69,6 +69,8 @@ def test_toolbox_signs_in_as_ai_reader_with_the_password_of_its_environment():
         "warehouse",
         "list_tables",
         "describe_table",
+        "list_metrics",
+        "stats_by",
         "execute_sql",
     ]
 
