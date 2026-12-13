@@ -6,14 +6,13 @@ graph, and run metabase-init once more, and the dry run of ./agoranomos ai diff,
 nothing to change then. They print names, levels and permissions, never a value of .env.
 """
 
-import re
 import subprocess
 
 import ai_access
 import pytest
 import skips
 from metabase_content import another_account, get, group_ids, run_job, warehouse_database_id
-from metabase_mcp import mcp_status, oauth_token
+from metabase_mcp import client_id_of, mcp_status, oauth_token
 from services import AI_LEVEL, AI_ON, SERVER
 from stack_helpers import REPO_ROOT, leaked
 from stack_helpers import secrets as env_secrets
@@ -154,13 +153,6 @@ def test_ai_shows_the_groups_of_the_setup_and_their_members(env, default):
 
 # The OAuth clients of the MCP server (ADR-0031): a client that ai connect registers reaches the
 # MCP server with the token of an account, until ai revoke deletes it from the tables of Metabase.
-
-
-def client_id_of(result):
-    """The client ID that ai connect printed."""
-    found = re.search(r"Its client ID: (\S+)", result.stdout)
-    assert found, result.stdout
-    return found[1]
 
 
 def test_a_client_of_ai_connect_reaches_the_mcp_server_until_ai_revoke_deletes_it(

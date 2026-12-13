@@ -35,7 +35,7 @@ from metabase_content import (
     put,
     warehouse_database_id,
 )
-from metabase_mcp import mcp_tool, oauth_token
+from metabase_mcp import client_id_of, mcp_tool, oauth_token
 from stack_helpers import REPO_ROOT, http_json, leaked, read_env
 from stack_helpers import secrets as env_secrets
 
@@ -220,16 +220,6 @@ def sql_switch(metabase_url, session):
     """Whether Metabase runs the SQL that a client writes: its setting mcp-execute-sql-enabled,
     which METABASE_MCP_SQL sets through MB_MCP_EXECUTE_SQL_ENABLED."""
     return get(metabase_url, session, "/api/session/properties")["mcp-execute-sql-enabled"]
-
-
-def client_id_of(result):
-    """The client ID that ./agoranomos ai connect printed."""
-    [found] = [
-        line.split("Its client ID: ", 1)[1].split()[0]
-        for line in result.stdout.splitlines()
-        if "Its client ID: " in line
-    ]
-    return found
 
 
 def execute_sql(metabase_url, token, database, sql):

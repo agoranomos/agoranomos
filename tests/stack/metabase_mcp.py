@@ -125,6 +125,13 @@ def mcp_status(metabase_url, token):
     return status
 
 
+def client_id_of(result):
+    """The client ID that ./agoranomos ai connect printed."""
+    found = re.search(r"Its client ID: (\S+)", result.stdout)
+    assert found, result.stdout
+    return found[1]
+
+
 def bearer(token, session_id=None):
     """The headers of a request of MCP with the token, and the session that an initialize gave."""
     headers = {"Accept": "application/json", "Authorization": Secret("Bearer " + token)}
