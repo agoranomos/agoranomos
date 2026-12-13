@@ -71,8 +71,9 @@ jobs:
     # the project, with 4 CPUs like a runner and both images built from its cache, on 11 November
     # 2026: 16 minutes for the first start of v0.4.5, 18 for the upgrade and 13 for the checks of
     # test_upgrade.py. A runner builds both images cold, so the job gets 180 minutes, an estimate
-    # until the first runs here measure it. The job of server mode with the CeleryExecutor builds
-    # the image of the proxy twice too, and has not run on a schedule yet (14 December 2026).
+    # until the first runs here measure it. The job of server mode with the CeleryExecutor, which
+    # builds the image of the proxy twice too, took 23 minutes up to the checks of test_upgrade.py
+    # in its first run, by hand on 14 December 2026, as the other job did (49160142090).
     timeout-minutes: 180
     permissions:
       contents: read
