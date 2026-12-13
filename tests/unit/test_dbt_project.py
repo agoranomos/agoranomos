@@ -2,6 +2,7 @@
 
 import ast
 import csv
+import json
 import re
 from datetime import date, timedelta
 from pathlib import Path
@@ -33,15 +34,75 @@ def test_the_project_sends_no_usage_statistics():
     assert re.search(pattern, project, flags=re.MULTILINE)
 
 
+# Each package of packages.yml with the comment that tells Renovate where to look for its versions.
+PACKAGE = re.compile(
+    r"^  - package: (\S+)\n"
+    r"    # renovate: datasource=github-tags packageName=(\S+)\n"
+    r"    version: (\S+)$",
+    re.MULTILINE,
+)
+
+
+def pinned_packages() -> dict[str, str]:
+    """The packages of packages.yml, with their versions."""
+    text = (DBT / "packages.yml").read_text(encoding="utf-8")
+    return {name: version for name, _, version in PACKAGE.findall(text)}
+
+
 def test_the_packages_are_pinned_and_installed_where_the_image_puts_them():
     # The image installs the packages when it is built (ADR-0029): no task of dbt runs dbt deps,
-    # so a task needs no network. Each package has an exact version.
+    # so a task needs no network. Each package has an exact version, and a comment for Renovate.
     text = (DBT / "packages.yml").read_text(encoding="utf-8")
-    pinned = dict(re.findall(r"^  - package: (\S+)\n    version: (\S+)$", text, re.MULTILINE))
-    assert pinned == {"elementary-data/elementary": "0.26.1", "dbt-labs/dbt_utils": "1.4.1"}
-    assert not (DBT / "package-lock.yml").exists(), "the image resolves the exact versions itself"
+    entries = re.findall(r"^  - package: (\S+)$", text, re.MULTILINE)
+    pinned = pinned_packages()
+    assert sorted(pinned) == sorted(entries) == ["dbt-labs/dbt_utils", "elementary-data/elementary"]
+    for version in pinned.values():
+        assert re.fullmatch(r"\d+\.\d+\.\d+", version), version
     project = (DBT / "dbt_project.yml").read_text(encoding="utf-8")
     assert "\npackages-install-path: /opt/airflow/dbt_packages\n" in project
+
+
+def test_the_lock_names_the_versions_of_packages_yml():
+    # dbt deps installs what package-lock.yml names while its sha1_hash matches packages.yml, and
+    # the build of the image fails when dbt deps had to write a new lock (airflow/Dockerfile).
+    # Renovate changes a version in packages.yml and leaves the lock: this test fails first, until
+    # the lock is made again with the command of CONTRIBUTING.md.
+    lock = (DBT / "package-lock.yml").read_text(encoding="utf-8")
+    locked = dict(
+        re.findall(r"^  - name: \S+\n    package: (\S+)\n    version: (\S+)$", lock, re.MULTILINE)
+    )
+    assert len(locked) == lock.count("\n  - "), "every package of the lock comes from the hub"
+    for name, version in pinned_packages().items():
+        assert locked.get(name) == version, (
+            f"dbt/package-lock.yml names {name} {locked.get(name)}, and dbt/packages.yml {version}:"
+            " make the lock again as CONTRIBUTING.md says"
+        )
+    assert re.search(r"^sha1_hash: [0-9a-f]{40}$", lock, re.MULTILINE)
+
+
+def test_renovate_finds_every_package_of_the_dbt_project():
+    # Renovate has no manager for the packages of dbt: a custom manager of renovate.json reads
+    # packages.yml with a regular expression, which must find every package with its comment.
+    config = json.loads((DBT.parent / "renovate.json").read_text(encoding="utf-8"))
+    [manager] = [
+        manager
+        for manager in config["customManagers"]
+        if "/(^|/)dbt/packages\\.yml$/" in manager["managerFilePatterns"]
+    ]
+    assert manager["customType"] == "regex"
+    [pattern] = manager["matchStrings"]
+    text = (DBT / "packages.yml").read_text(encoding="utf-8")
+    # Renovate writes a named group as (?<name>...), and Python as (?P<name>...).
+    python = re.sub(r"\(\?<(\w+)>", r"(?P<\1>", pattern)
+    found = [match.groupdict() for match in re.finditer(python, text)]
+    expected = [
+        {"depName": name, "datasource": "github-tags", "packageName": repository, "currentValue": v}
+        for name, repository, v in PACKAGE.findall(text)
+    ]
+    assert found == expected
+    assert {"elementary-data/dbt-data-reliability", "dbt-labs/dbt-utils"} == {
+        entry["packageName"] for entry in found
+    }
 
 
 def test_the_views_of_ops_leave_out_the_rows_and_the_sql_that_elementary_keeps():

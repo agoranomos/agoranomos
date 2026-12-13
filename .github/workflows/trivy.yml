@@ -10,8 +10,8 @@ name: Trivy
 # such as those of PostgreSQL and Metabase, are not scanned.
 # The workflow runs on a pull request and a push to main that change what the three images
 # install: their Dockerfiles, the lock files that they install and the packages of the dbt
-# project, as a change of a DAG or of a plugin brings no package; every week, as new
-# vulnerabilities are published about images that did not change; and by hand.
+# project with their lock, as a change of a DAG or of a plugin brings no package; every week, as
+# new vulnerabilities are published about images that did not change; and by hand.
 # It is not a required check: a base image can have a vulnerability that no change of this
 # repository fixes, and the maintainer decides what waits for it.
 # Trivy runs from its official image, pinned by digest, which Renovate keeps current. The image is
@@ -24,6 +24,7 @@ on:
       - airflow/requirements.txt
       - airflow/dbt-requirements.txt
       - dbt/packages.yml
+      - dbt/package-lock.yml
       - ai/Dockerfile
       - ai/requirements.txt
       - caddy/Dockerfile
@@ -35,6 +36,7 @@ on:
       - airflow/requirements.txt
       - airflow/dbt-requirements.txt
       - dbt/packages.yml
+      - dbt/package-lock.yml
       - ai/Dockerfile
       - ai/requirements.txt
       - caddy/Dockerfile
