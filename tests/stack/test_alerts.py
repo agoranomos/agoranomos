@@ -30,6 +30,7 @@ import secrets
 import time
 
 import pytest
+import skips
 from agoranomos_pipelines import watcher
 from airflow_api import (
     dag_runs,
@@ -144,11 +145,17 @@ def message_with(service, text, timeout=180):
 def sinks(env):
     """A receiver in the scheduler and in the service that runs the tasks, for the module."""
     if not env.get(SETTING):
-        pytest.skip(f"{SETTING} is not set in .env: these tests need a local address of Apprise")
+        skips.skip(
+            "own-settings",
+            f"{SETTING} is not set in .env: these tests need a local address of Apprise",
+        )
     services = sorted({SCHEDULER, TASK_RUNNER})
     for service in services:
         if not start_sink(service):
-            pytest.skip(f"{SETTING} in .env is not one address json://127.0.0.1:<port>/<path>")
+            skips.skip(
+                "own-settings",
+                f"{SETTING} in .env is not one address json://127.0.0.1:<port>/<path>",
+            )
     yield services
     for service in services:
         in_container(service, "touch", f"{FOLDER}/stop")
@@ -196,7 +203,10 @@ def quarantine(env, airflow_url, token, sinks):
     """An account in quarantine that the checks of the transform name, the run of the watcher
     that finds it, and the run that finds it gone. Its rows go in the finally."""
     if warehouse_output(env, "SELECT to_regclass('staging.int_g1_failures') IS NOT NULL") != "t":
-        pytest.skip("staging.int_g1_failures does not exist: no run of the transform built it")
+        skips.skip(
+            "no-transform-yet",
+            "staging.int_g1_failures does not exist: no run of the transform built it",
+        )
     wait_for_dag(airflow_url, token, WATCHER)
     wait_for_dag(airflow_url, token, TRANSFORM)
     wait_for(
@@ -287,7 +297,7 @@ def test_the_check_of_the_rates_finds_a_late_rate_in_use_and_days_without_a_rate
         "'deployment')",
     )
     if used == "0":
-        pytest.skip("the core holds no rate of a source, as without the demo")
+        skips.skip("no-demo", "the core holds no rate of a source, as without the demo")
     text = warehouse_output(env, OLDER_RATES, "transformer")
     rows = [line.split("|")[1:] for line in text.splitlines() if line.startswith("rate|")]
     assert rows, text
@@ -342,7 +352,7 @@ def test_no_log_of_the_watcher_holds_an_address(env, airflow_url, token, quarant
         assert not found, f"the log of the task of the watcher holds {found}"
 
 
-@pytest.mark.skipif(not OPS, reason="the ops profile is off: no backup service runs")
+@skips.skipif(not OPS, "no-ops", "the ops profile is off: no backup service runs")
 def test_the_backup_service_publishes_the_status_that_the_watcher_reads():
     # The backups folder is open to its owner only, so the status comes through a volume of its
     # own, which the Airflow services mount read-only (ADR-0045).

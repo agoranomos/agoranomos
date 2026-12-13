@@ -42,6 +42,7 @@ from typing import Any
 import marts_init
 import metadata
 import pytest
+import skips
 from agoranomos_pipelines import watcher
 from agoranomos_pipelines.demo import platforms
 from airflow_api import (
@@ -75,8 +76,8 @@ pytestmark = [pytest.mark.demo, pytest.mark.transform]
 STEP = os.environ.get("AGORANOMOS_UPGRADE", "")
 FOUND = Path(os.environ.get("AGORANOMOS_UPGRADE_FILE", "/nonexistent"))
 SUMMARY = os.environ.get("AGORANOMOS_UPGRADE_SUMMARY", "")
-before_only = pytest.mark.skipif(STEP != "before", reason="only before the upgrade")
-after_only = pytest.mark.skipif(STEP != "after", reason="only after the upgrade")
+before_only = skips.skipif(STEP != "before", "opt-in", "only before the upgrade")
+after_only = skips.skipif(STEP != "after", "opt-in", "only after the upgrade")
 
 MIGRATIONS = REPO_ROOT / "postgres" / "migrations"
 MARTS = sorted(path.stem for path in (REPO_ROOT / "dbt" / "models" / "marts").glob("*.sql"))
@@ -784,7 +785,7 @@ def test_the_transform_of_the_release_stays_stale_and_paused_with_its_runs(airfl
     # checkout made none. A release from v0.7.0 on has no such DAG.
     status, _ = api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")
     if status == 404:
-        pytest.skip(f"the release had no DAG {EARLIER_TRANSFORM}")
+        skips.skip("previous-release", f"the release had no DAG {EARLIER_TRANSFORM}")
     first = new_stack_started(airflow_url, token)
 
     def earlier() -> dict[str, Any]:

@@ -15,6 +15,7 @@ import re
 import subprocess
 
 import pytest
+import skips
 from stack_helpers import REPO_ROOT, wait_for, warehouse, warehouse_output
 
 # The tables of the migrations: the facts and the journals of restatements are partitioned by
@@ -623,7 +624,9 @@ def test_loader_reads_the_journal_of_loads_and_nothing_else_of_the_core(env):
 def test_the_roles_that_read_cannot_enter_the_core(env, role):
     # They are to read the views of the marts, which run with the rights of their owner.
     if role == "ai_reader" and env.get("WAREHOUSE_MCP") != "true":
-        pytest.skip("ai_reader cannot sign in while WAREHOUSE_MCP is off (ADR-0030)")
+        skips.skip(
+            "warehouse-mcp-off", "ai_reader cannot sign in while WAREHOUSE_MCP is off (ADR-0030)"
+        )
     result = warehouse(env, "SELECT FROM core.loads", role)
     assert result.returncode != 0
     assert "permission denied for schema core" in result.stderr
