@@ -5,24 +5,23 @@ The workflow Upgrade runs it in two steps. AGORANOMOS_UPGRADE=before runs on the
 previous release, once the checkout holds the current code and before ./agoranomos up: it records
 the relations of the warehouse with their oids, the migrations of the core that it has applied, the
 backups, the rows of the marts, the dashboards of the package and the tables and fields of the marts
-as Metabase knows them, the rates of the core and the newest row of core.loads.
-AGORANOMOS_UPGRADE=after, once ./agoranomos up has upgraded the stack, checks what the upgrade must
-do: db-init applied and recorded every migration that waited, the rates that the core held keep
-their rows and their source, with no load of their history again (ADR-0042), the rows of core.loads
-keep none of the four flags of the answers of a load (ADR-0054), up took a backup before them whose
-manifest names them, marts-init built the views of the marts from the seeds of the current code and
-dropped the relations of the release that no model builds or reads, every card of the dashboards of
-the package answers, on the same tables and fields of Metabase, the metadata of the marts is
-applied, the raw tables of the demo are in the shape of the current code, no relation of the release
-stays that the current code neither builds nor reads, the transform of a release before v0.7.0,
-agoranomos_demo_transform, stays stale and paused with its runs while agoranomos_transform takes its
-place unpaused, and the demo goes on, with a daily load and a run of the transform, and the Ops
-collection shows the runs of dbt of both DAGs. AGORANOMOS_UPGRADE_FILE names the file in which the
-first step leaves what it found for the second. With AGORANOMOS_UPGRADE_SUMMARY, the second step
-appends to that file, such as the summary of a job of CI, the rows of the marts before and after,
-and the relations of the previous release that the upgrade left as they were. Without these
-variables the tests skip: they need a stack of the previous release, which no other run of the stack
-tests has.
+as Metabase knows them, and the rates of the core. AGORANOMOS_UPGRADE=after, once ./agoranomos up
+has upgraded the stack, checks what the upgrade must do: db-init applied and recorded every
+migration that waited, the rates that the core held keep their rows and their source, with no load
+of their history again (ADR-0042), up took a backup before the migrations whose manifest names them,
+marts-init built the views of the marts from the seeds of the current code, every card of the
+dashboards of the package answers, on the same tables and fields of Metabase, the metadata of the
+marts is applied, no relation of the release stays that the current code neither builds nor reads,
+and the demo goes on, with no history again, a daily load and a run of the transform, and the Ops
+collection shows the runs of dbt. The checks that only an upgrade from a release before v0.7.0
+needed, of its raw tables of the demo, its relations of v0.4, its transform
+agoranomos_demo_transform and the flags of the loads, left the base package with the code of those
+upgrades after v0.7.0, as a release upgrades from the previous minor release only (ADR-0059).
+AGORANOMOS_UPGRADE_FILE names the file in which the first step leaves what it found for the second.
+With AGORANOMOS_UPGRADE_SUMMARY, the second step appends to that file, such as the summary of a job
+of CI, the rows of the marts before and after, and the relations of the previous release that the
+upgrade left as they were. Without these variables the tests skip: they need a stack of the previous
+release, which no other run of the stack tests has.
 
 The assertions print names, numbers, states and kinds of relations, never a secret.
 """
@@ -39,7 +38,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import marts_init
 import metadata
 import pytest
 from agoranomos_pipelines import watcher
@@ -87,21 +85,12 @@ BACKUPS = REPO_ROOT / (
 )
 HISTORY = "agoranomos_demo_history"
 TRANSFORM = "agoranomos_transform"
-# The transform until v0.7.0, which Airflow keeps after the update, stale and paused, with its runs.
-EARLIER_TRANSFORM = "agoranomos_demo_transform"
 DAILY = "agoranomos_demo_daily"
 # The short cycle of the current day of the demo, which demo-init unpauses on a start that finds it
 # without a run, and whose asset starts a run of the transform on its own (ADR-0051).
 INTRADAY = "agoranomos_demo_intraday"
-# The journal of the loads of the releases before v0.5, whose loads merged the days in place, and
-# the journal of the loads that append (airflow/dags/agoranomos_pipelines/loads.py).
-OLD_JOURNAL = "_agoranomos_reloads"
-JOURNAL = "_agoranomos_loads"
 # The datasets of the demo, where its pipelines load.
 DATASETS = sorted(platform.dataset for platform in platforms.PLATFORMS.values())
-# The snapshot that the views of the marts read: marts-init builds what they read when it is
-# missing (metabase/marts_init.py).
-SNAPSHOT = "core.dim_campaign_versions"
 # Every table, view and materialized view of the warehouse outside the schemas of PostgreSQL, with
 # its kind and oid; the partitions of a table come with it.
 RELATIONS = (
@@ -114,7 +103,6 @@ SCHEMAS = (
     "SELECT nspname FROM pg_catalog.pg_namespace "
     "WHERE nspname <> 'information_schema' AND nspname !~ '^pg_' ORDER BY 1"
 )
-HAS_MIGRATIONS = "SELECT to_regclass('core.schema_migrations') IS NOT NULL"
 APPLIED = (
     "SELECT concat_ws('|', version, name, checksum, extract(epoch FROM applied_at)) "
     "FROM core.schema_migrations ORDER BY version"
@@ -155,10 +143,7 @@ def relations(env) -> dict[str, tuple[str, int]]:
 
 def applied(env) -> dict[int, tuple[str, str, float]]:
     """The migrations of the core that the warehouse has applied, by number: the name, the
-    checksum and when it was applied, in seconds. Empty when the warehouse has no table of the
-    migrations, as one of a release before v0.5."""
-    if warehouse_output(env, HAS_MIGRATIONS) != "t":
-        return {}
+    checksum and when it was applied, in seconds."""
     found = {}
     for line in warehouse_output(env, APPLIED).splitlines():
         version, name, checksum, at = line.split("|")
@@ -268,21 +253,6 @@ def unanswered(metabase_url, session, board: dict[str, Any]) -> list[str]:
     return failed
 
 
-def moment(value: str) -> float:
-    """A time of the API of Airflow, in seconds."""
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-
-
-def new_stack_started(airflow_url: str, token: str) -> float:
-    """When the scheduler of the stack of the checkout started, in seconds: the newest job of a
-    scheduler that Airflow records. Nothing restarts the scheduler after ./agoranomos up."""
-    path = "/api/v2/jobs?job_type=SchedulerJob&order_by=-start_date&limit=1"
-    status, body = api(airflow_url, token, "GET", path)
-    assert status == 200, body
-    [job] = body["jobs"]
-    return moment(job["start_date"])
-
-
 def started(run: dict[str, Any]) -> float:
     """When a run of a DAG started, or was to run when it has not started yet, in seconds."""
     moment = run.get("start_date") or run["run_after"]
@@ -324,12 +294,13 @@ def built_by_the_code(env) -> set[str]:
     return names
 
 
-# The rates of the core in the columns of migration 0007, as a digest of the rows up to a day, with
-# their number and their last day, and the loads of the history of the sources of the rates that
-# core.loads holds (ADR-0042).
+# The rates of the core in the columns of migrations 0007 and 0010, the second leg of a rate among
+# them, as a digest of the rows up to a day, with their number and their last day, and the loads
+# of the history of the sources of the rates that core.loads holds (ADR-0042).
 RATE_COLUMNS = (
     "rate_date, currency, reporting_currency, rate_into_reporting_currency, base_currency, "
-    "base_rate, rate_source, published_on, is_carried_forward"
+    "base_rate, rate_source, published_on, is_carried_forward, cross_source, cross_rate, "
+    "cross_published_on"
 )
 RATES_UP_TO = (
     "SELECT coalesce(md5(string_agg(r::text, '|' ORDER BY r.rate_date, r.currency, "
@@ -341,16 +312,6 @@ RATE_SOURCES = "('demo_fx', 'ecb', 'bank_of_italy', 'nbk')"
 RATE_HISTORIES = (
     "SELECT count(*) FROM core.loads "  # noqa: S608 (constants of this file)
     f"WHERE source IN {RATE_SOURCES} AND kind = 'history'"
-)
-
-
-# The newest row of core.loads, 0 without one, and the rows up to it that have a flag of the
-# answers of a load, which the migration 0012 adds with no default (ADR-0054, C8b of #228).
-LAST_LOAD = "SELECT coalesce(max(load_sk), 0) FROM core.loads"
-FLAGGED_LOADS = (
-    "SELECT count(*) FROM core.loads WHERE load_sk <= {last} AND (is_subject_to_thresholding "
-    "IS NOT NULL OR has_data_loss_from_other_row IS NOT NULL OR is_sampled IS NOT NULL "
-    "OR is_truncated IS NOT NULL)"
 )
 
 
@@ -404,7 +365,6 @@ def test_before_the_upgrade_record_the_stack_of_the_previous_release(env, metaba
                 ],
                 "marts": metabase_marts(metabase_url, session),
                 "rates": core_rates(env),
-                "last_load": int(warehouse_output(env, LAST_LOAD)),
             },
             indent=2,
             sort_keys=True,
@@ -431,23 +391,16 @@ def test_db_init_applied_and_recorded_every_migration_of_the_checkout(env):
 @after_only
 def test_the_rates_that_the_core_held_keep_their_rows_and_their_source(env):
     # ADR-0042 and the decision of the maintainer of 16 November 2026 (C2c of #222): the update
-    # rewrites no row of core.fx_rates_daily, relabels none, and loads the history of no source of
-    # the rates again. Migration 0010 adds the second leg of a rate, which no row of before has. A
-    # run of the transform after the update may add the rows of later days, and rewrites none of
-    # these, as the demo gives the same rates for the same days.
+    # rewrites no row of core.fx_rates_daily, relabels none, its second leg included, and loads the
+    # history of no source of the rates again. A run of the transform after the update may add the
+    # rows of later days, and rewrites none of these, as the demo gives the same rates for the same
+    # days.
     saved = recorded()["rates"]
     assert saved["rows"] > 0, "the previous release held no rate in the core"
     digest, count = warehouse_output(
         env, RATES_UP_TO.format(columns=RATE_COLUMNS, last=saved["last"])
     ).split("|")
     assert (digest, int(count)) == (saved["digest"], saved["rows"])
-    crossed = warehouse_output(
-        env,
-        "SELECT count(*) FROM core.fx_rates_daily "  # noqa: S608 (a date of this test)
-        f"WHERE rate_date <= '{saved['last']}' AND (cross_source IS NOT NULL "
-        "OR cross_rate IS NOT NULL OR cross_published_on IS NOT NULL)",
-    )
-    assert crossed == "0", crossed
     assert int(warehouse_output(env, RATE_HISTORIES)) == saved["histories"]
     # ops.ops_rates, as the first run of the transform of this release builds it, names no day of
     # the facts without a rate, so no load takes the history of the rates again.
@@ -463,17 +416,6 @@ def test_the_rates_that_the_core_held_keep_their_rows_and_their_source(env):
         assert gaps == "0", gaps
     rows, last = saved["rows"], saved["last"]
     summarize([f"Rates of the core before the update: {rows} rows up to {last}, unchanged"])
-
-
-@after_only
-def test_the_loads_that_the_core_held_keep_no_flag(env):
-    # ADR-0054 (C8b of #228): the migration 0012 adds the four flags of the answers of a load to
-    # core.loads, nullable and with no default, so every row of a pin of the previous release has
-    # none, as nothing recorded the flags then; a pin of this release writes them for the loads
-    # that come after.
-    last = recorded()["last_load"]
-    assert last > 0, "the previous release held no row in core.loads"
-    assert warehouse_output(env, FLAGGED_LOADS.format(last=last)) == "0"
 
 
 @after_only
@@ -497,8 +439,8 @@ def test_up_took_a_backup_before_db_init_applied_the_migrations_that_waited(env)
     )
     first = min(at for _, _, at in applied(env).values() if at >= saved["at"])
     assert found["finished_epoch"] <= first
-    # The dump of the warehouse is the warehouse before the migrations: it holds the table of the
-    # migrations only when the previous release had applied some.
+    # The dump of the warehouse is the warehouse before the migrations, with the table of the
+    # migrations that the previous release had applied.
     listed = compose(
         "run",
         "--rm",
@@ -512,8 +454,7 @@ def test_up_took_a_backup_before_db_init_applied_the_migrations_that_waited(env)
         check=False,
     )
     assert listed.returncode == 0, f"pg_restore exited with {listed.returncode}"
-    holds_the_table = " TABLE core schema_migrations " in listed.stdout
-    assert holds_the_table == bool(saved["migrations"])
+    assert " TABLE core schema_migrations " in listed.stdout
 
 
 @after_only
@@ -523,10 +464,7 @@ def test_marts_init_built_the_views_of_the_marts_in_place_of_those_of_the_releas
     assert (job["State"], job["ExitCode"]) == ("exited", 0)
     logs = compose("logs", "--no-log-prefix", "--no-color", "marts-init").stdout
     assert "marts-init: done" in logs
-    # On a warehouse whose core has no snapshot yet, as one of v0.4, it builds what the views read
-    # first, from the seeds to the snapshots.
-    if SNAPSHOT not in saved["relations"]:
-        assert "the snapshots that the views of marts read do not exist yet" in logs
+    assert "marts-init: warning:" not in logs
     found = relations(env)
     marts = {key: value for key, value in found.items() if key.startswith("marts.")}
     assert {key: kind for key, (kind, _) in marts.items()} == dict.fromkeys(
@@ -546,28 +484,6 @@ def test_marts_init_built_the_views_from_the_seeds_of_the_checkout(env):
     shown = shown_platforms(env, columns)
     assert sorted(rows - shown) == []
     assert sorted(shown - rows) == []
-
-
-@after_only
-def test_marts_init_dropped_the_relations_of_the_release_that_no_model_builds_or_reads(env):
-    saved = recorded()
-    logs = compose("logs", "--no-log-prefix", "--no-color", "marts-init").stdout
-    # Those that the release built, as v0.4 built all of them: the upgrade dropped each, with a
-    # line of the log that names it.
-    left = [
-        (name, kind)
-        for name, kind in marts_init.LEFTOVERS
-        if saved["relations"].get(name, ("", 0))[0] == marts_init.RELKINDS[kind]
-    ]
-    missing = [
-        name
-        for name, kind in left
-        if f"marts-init: dropped the {kind.lower()} {name} of an earlier release" not in logs
-    ]
-    assert missing == []
-    assert "marts-init: warning:" not in logs
-    found = relations(env)
-    assert [name for name, _ in marts_init.LEFTOVERS if name in found] == []
 
 
 @after_only
@@ -620,11 +536,10 @@ def test_metabase_shows_the_metadata_of_the_marts_after_the_upgrade(env):
 
 
 @after_only
-def test_the_raw_tables_of_the_demo_are_loaded_anew_and_what_stays_is_listed(env):
+def test_what_the_upgrade_left_of_the_release_is_listed(env):
     saved = recorded()
     found = relations(env)
     old = saved["relations"]
-    in_the_old_shape = [d for d in DATASETS if f"{d}.{OLD_JOURNAL}" in old]
     # What the upgrade left as it was: a relation of the release with the same oid.
     kept = sorted(key for key, value in old.items() if tuple(found.get(key, ())) == tuple(value))
     used = built_by_the_code(env)
@@ -669,12 +584,6 @@ def test_the_raw_tables_of_the_demo_are_loaded_anew_and_what_stays_is_listed(env
             + ".",
         ]
     )
-    # The loads of the demo of a release before v0.5 merged in place: the history of the upgrade
-    # dropped every table of such a dataset and loaded it again, each load under its own id.
-    for dataset in in_the_old_shape:
-        assert f"{dataset}.{OLD_JOURNAL}" not in found, dataset
-        assert f"{dataset}.{JOURNAL}" in found, dataset
-        assert [key for key in kept if key.startswith(f"{dataset}.")] == [], dataset
     # Every load appends, so the staging datasets of dlt hold nothing; the schemas stay, as
     # warehouse.sql makes them.
     assert [
@@ -682,8 +591,7 @@ def test_the_raw_tables_of_the_demo_are_loaded_anew_and_what_stays_is_listed(env
     ] == []
     # The marts are views that marts-init built, and no table of the release stays there.
     assert [key for key in kept if key.startswith("marts.")] == []
-    # What stays of the release with its oid, the current code builds or reads: marts-init dropped
-    # the rest.
+    # What stays of the release with its oid, the current code builds or reads.
     assert [key for key in kept if key not in used] == []
     # The demo shows its data again.
     assert rows["ad_stats_campaign_daily"] > 0
@@ -694,21 +602,15 @@ def test_the_raw_tables_of_the_demo_are_loaded_anew_and_what_stays_is_listed(env
 @pytest.mark.usefixtures("daily_load_paused")
 def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
     saved = recorded()
-    old = saved["relations"]
     since = saved["at"]
-    # The start of the upgrade ran the history again when the raw tables of the demo had the shape
-    # of a release before v0.5, and the transform after it. From a release of v0.5 on, the raw
-    # tables have the shape of the current code: demo-init runs no history again, and no run of
-    # the transform follows the start, but the one that the short cycle of the current day starts,
-    # where the current code has it and the start unpaused it. A run of the transform that such a
-    # load started ends first, and every run since is green.
+    # The raw tables of the demo have the shape of the current code: demo-init finds the history
+    # and a run of the transform after it, and runs no history again, and no run of the transform
+    # follows the start, but those that the loads of the demo start, as the short cycle of the
+    # current day. A run of the transform that such a load started ends first, and every run since
+    # is green.
     history = [r for r in dag_runs(airflow_url, token, HISTORY, 50) if started(r) >= since]
-    if any(f"{d}.{OLD_JOURNAL}" in old for d in DATASETS):
-        assert history, "the upgrade did not run the history of the demo again"
-    else:
-        # A run of the transform of the release after its history counts, whatever its DAG.
-        assert history == [], "the upgrade ran the history of the demo again"
-    # The transform starts unpaused, as the release left its own: nothing here has unpaused it.
+    assert history == [], "the upgrade ran the history of the demo again"
+    # The transform stays unpaused, as the release left it: nothing here has unpaused it.
     assert is_paused(airflow_url, token, TRANSFORM) is False
     intraday = []
     if api(airflow_url, token, "GET", f"/api/v2/dags/{INTRADAY}")[0] == 200:
@@ -720,17 +622,7 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
         message="the runs of the transform that the upgrade started did not end",
     )
     transforms = [r for r in dag_runs(airflow_url, token, TRANSFORM, 50) if started(r) >= since]
-    # The stack of the release reads the DAG files of the checkout until up replaces it, and the
-    # file of the transform defines no DAG on its image, so the stack of the checkout made every
-    # run of agoranomos_transform.
-    first = new_stack_started(airflow_url, token)
-    early = [
-        (r["dag_run_id"], r["state"])
-        for r in dag_runs(airflow_url, token, TRANSFORM, 50)
-        if moment(r["run_after"]) < first
-    ]
-    assert early == [], "the stack of the release made runs of the transform of the checkout"
-    if history or intraday:
+    if intraday:
         assert transforms, "no run of the transform after the loads of the upgrade"
     states = [(r["dag_id"], r["dag_run_id"], r["state"]) for r in history + intraday + transforms]
     assert [s for s in states if s[2] != "success"] == []
@@ -761,8 +653,8 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
     assert run["state"] == "success", run["state"]
     later = [r for r in dag_runs(airflow_url, token, TRANSFORM, 50) if started(r) >= since]
     assert [r["dag_run_id"] for r in later if r["state"] != "success"] == []
-    # The Ops collection groups the runs of dbt by the run of Airflow and filters no DAG, so it
-    # shows those of the transform of the release beside those of the current one.
+    # The Ops collection groups the runs of dbt by the run of Airflow, and shows those of the
+    # transform of the release, its first run of the demo at least, beside the run above.
     counts = warehouse_output(
         env,
         "SELECT concat_ws('|', airflow_dag_id, count(DISTINCT airflow_run_id)) "
@@ -770,44 +662,4 @@ def test_the_demo_goes_on_after_the_upgrade(env, airflow_url, token):
         "GROUP BY airflow_dag_id ORDER BY airflow_dag_id",
     )
     runs = dict(line.split("|") for line in counts.splitlines())
-    assert int(runs.get(TRANSFORM, "0")) >= 1, runs
-    if api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")[0] == 200:
-        assert int(runs.get(EARLIER_TRANSFORM, "0")) >= 1, runs
-
-
-@after_only
-def test_the_transform_of_the_release_stays_stale_and_paused_with_its_runs(airflow_url, token):
-    # The transform was agoranomos_demo_transform until v0.7.0. Its file is gone, so the DAG
-    # processor marks the DAG stale, which Airflow schedules no more and leaves out of the list of
-    # DAGs; airflow-init paused it before the scheduler started, and ended as failed a run of it
-    # that the update cut off. Its runs stay, none is queued or running, and the stack of the
-    # checkout made none. A release from v0.7.0 on has no such DAG.
-    status, _ = api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")
-    if status == 404:
-        pytest.skip(f"the release had no DAG {EARLIER_TRANSFORM}")
-    first = new_stack_started(airflow_url, token)
-
-    def earlier() -> dict[str, Any]:
-        status, body = api(airflow_url, token, "GET", f"/api/v2/dags/{EARLIER_TRANSFORM}")
-        assert status == 200, body
-        return body
-
-    wait_for(
-        lambda: earlier()["is_stale"],
-        300,
-        interval=5,
-        message=f"the DAG processor did not mark {EARLIER_TRANSFORM} stale",
-    )
-    assert earlier()["is_paused"] is True
-    runs = dag_runs(airflow_url, token, EARLIER_TRANSFORM, 50)
-    made = [r["dag_run_id"] for r in runs if moment(r["run_after"]) >= first]
-    assert made == []
-    waiting = [(r["dag_run_id"], r["state"]) for r in runs if r["state"] in ("queued", "running")]
-    assert waiting == []
-    assert [r for r in runs if r["state"] == "success"], "the runs of the release are gone"
-    # The list of DAGs, as the Airflow UI asks for it, names the new DAG and not the earlier one.
-    status, body = api(airflow_url, token, "GET", "/api/v2/dags?dag_id_pattern=transform&limit=100")
-    assert status == 200, body
-    listed = {dag["dag_id"] for dag in body["dags"]}
-    assert TRANSFORM in listed, sorted(listed)
-    assert EARLIER_TRANSFORM not in listed, sorted(listed)
+    assert int(runs.get(TRANSFORM, "0")) >= 2, runs
