@@ -154,7 +154,7 @@ jobs:
   local:
     name: Local mode (${{ matrix.arch }}, ${{ matrix.variant }}${{ matrix.part != 0 && format(', part {0}', matrix.part) || '' }})
     needs: changes
-    if: ${{ needs.changes.outputs.stack == 'true' && github.event_name != 'workflow_dispatch' }}
+    if: ${{ needs.changes.outputs.stack == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -289,7 +289,7 @@ jobs:
   no-demo:
     name: Local mode (amd64, local, no demo)
     needs: changes
-    if: ${{ needs.changes.outputs.stack == 'true' && github.event_name != 'workflow_dispatch' }}
+    if: ${{ needs.changes.outputs.stack == 'true' }}
     runs-on: ubuntu-24.04
     # A cold build of the Airflow image, a build of the empty model, a start after it, and two runs
     # of the stack tests without the tests of the demo, the first with a rebuild of the empty model:
@@ -388,7 +388,7 @@ jobs:
   server:
     name: Server mode (${{ matrix.arch }}${{ matrix.part != 0 && format(', part {0}', matrix.part) || '' }})
     needs: changes
-    if: ${{ needs.changes.outputs.stack == 'true' && github.event_name != 'workflow_dispatch' }}
+    if: ${{ needs.changes.outputs.stack == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -635,7 +635,7 @@ jobs:
     name: Local mode (amd64, local, AI access off, then answers)
     needs: changes
     # Not on a push to main, as the comment at the top says.
-    if: ${{ needs.changes.outputs.stack == 'true' && github.event_name != 'push' && github.event_name != 'workflow_dispatch' }}
+    if: ${{ needs.changes.outputs.stack == 'true' && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     # A cold build of the Airflow image and the first start with the demo, about 14 minutes as in
     # the job local; four files of quick tests twice; and five starts of a running stack, each with
