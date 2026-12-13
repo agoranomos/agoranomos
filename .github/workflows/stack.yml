@@ -23,12 +23,12 @@ name: Stack
 # --server does (ADR-0017, ADR-0030). The job ai-setting runs the tests of AI access, those of
 # Metabase and test_compose.py at other settings, on amd64 with the LocalExecutor and the demo
 # (#533): first at the level off, as a deployment upgraded from before the levels has it, with the
-# MCP server of the warehouse off; then test_ai_levels.py, which raises the level to build with
-# ./agoranomos ai set and ./agoranomos up and lowers it to explore, answers and off again; then at
-# the level answers, with the MCP server of the warehouse on and that of Airflow off. So the tests
-# that the common setting skips run, the branches of each switch of the MCP servers that is off
-# with the container ai running among them. The level build-sql, with the SQL of a client on, is
-# not offered yet (#433). The job starts on a pull request that changes the stack, every week and
+# MCP server of the warehouse off; then test_ai_levels.py, which raises the level to build and to
+# build-sql, with the SQL of a client on (#433), with ./agoranomos ai set and ./agoranomos up, and
+# lowers it to explore, answers and off again; then at the level answers, with the MCP server of
+# the warehouse on and that of Airflow off. So the tests that the common setting skips run, the
+# branches of each switch of the MCP servers that is off with the container ai running among them.
+# The job starts on a pull request that changes the stack, every week and
 # by hand, and not on a push to main: its run of a pull request runs every test that it has, as
 # main would again, and a run on main would be the 20th job at the same time, the limit below.
 # Each job lists in AGORANOMOS_STACK_CONDITIONS the conditions that hold in it, such as no-demo or
@@ -501,9 +501,11 @@ jobs:
     if: ${{ needs.changes.outputs.stack == 'true' && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     # A cold build of the Airflow image and the first start with the demo, about 14 minutes as in
-    # the job local; four files of quick tests twice; and five starts of a running stack, each with
-    # the one-shot jobs and a new container of Metabase. Not measured in CI yet (13 December 2026).
-    timeout-minutes: 120
+    # the job local; four files of quick tests twice; and six starts of a running stack, each with
+    # the one-shot jobs and a new container of Metabase. With five starts it took 19 minutes on 13
+    # December 2026 (#559), the starts of test_ai_levels.py under a minute each; the sixth, of
+    # build-sql, is an estimate of a few minutes more, which the run of #433 measures.
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -519,7 +521,7 @@ jobs:
           cache-binary: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.13"
+          version: "0.13.14"
       - run: uv sync --locked
       - name: Set up .env
         run: ./agoranomos init

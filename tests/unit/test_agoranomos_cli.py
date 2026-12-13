@@ -5174,8 +5174,8 @@ def test_ai_shows_the_level_the_default_and_the_switches(cli):
         "METABASE_AI_LEVEL=build: the highest level that the deployment allows.",
         "METABASE_AI_DEFAULT_LEVEL=explore: the level of every account.",
         "METABASE_MCP=true, METABASE_MCP_SQL=false: the switches that follow the level.",
-        "The levels that this release offers: off, answers, explore, build. ./agoranomos ai set "
-        "<level> [--default <level>] changes them.",
+        "The levels that this release offers: off, answers, explore, build, build-sql. "
+        "./agoranomos ai set <level> [--default <level>] changes them.",
         SERVERS_LINE,
         "WAREHOUSE_MCP=true, AIRFLOW_MCP=true: ./agoranomos ai warehouse|airflow on|off changes "
         "them.",
@@ -5255,14 +5255,25 @@ def test_ai_set_keeps_the_default_of_a_deployment_at_off(cli):
     assert ai_settings(cli)["METABASE_AI_DEFAULT_LEVEL"] == "build"
 
 
-def test_ai_set_refuses_build_sql_and_says_when_it_comes(cli):
+def test_ai_set_build_sql_turns_on_the_sql_that_a_client_writes(cli):
     cli.run("init")
-    before = cli.env_path.read_text(encoding="utf-8")
     result = cli.run("ai", "set", "build-sql")
-    assert result.returncode == 1
-    assert "this release does not offer the level build-sql." in result.stderr
-    assert "SQL from AI clients goes through MCP Toolbox" in result.stderr
-    assert cli.env_path.read_text(encoding="utf-8") == before
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "AI access in Metabase: up to build-sql, and explore for every account. Its MCP server is "
+        "on, and SQL that a client writes is on.",
+        "./agoranomos up applies it.",
+    ]
+    assert ai_settings(cli) == {
+        "METABASE_AI_LEVEL": "build-sql",
+        "METABASE_AI_DEFAULT_LEVEL": "explore",
+        "METABASE_MCP": "true",
+        "METABASE_MCP_SQL": "true",
+    }
+    assert cli.run("ai").returncode == 0
+    # A lower level turns it off again.
+    assert cli.run("ai", "set", "build").returncode == 0
+    assert ai_settings(cli)["METABASE_MCP_SQL"] == "false"
 
 
 @pytest.mark.parametrize("word", ["on", "Build", "full", ""])
@@ -5321,7 +5332,7 @@ def test_ai_refuses_what_it_does_not_take(cli, args, words):
 @pytest.mark.parametrize(
     ("values", "words"),
     [
-        ({"METABASE_AI_LEVEL": "build-sql"}, "METABASE_AI_LEVEL=build-sql in .env is a level"),
+        ({"METABASE_AI_LEVEL": "build-sql"}, "do not follow METABASE_AI_LEVEL=build-sql"),
         ({"METABASE_AI_LEVEL": "all"}, "METABASE_AI_LEVEL in .env is not a level"),
         ({"METABASE_AI_DEFAULT_LEVEL": "off"}, "METABASE_AI_DEFAULT_LEVEL in .env is not a level"),
         ({"METABASE_AI_LEVEL": "explore"}, "METABASE_AI_DEFAULT_LEVEL=explore in .env is"),

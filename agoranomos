@@ -38,9 +38,10 @@ force=0
 extra_profile=""
 
 # The levels of AI access in Metabase, from the lowest (ADR-0017), and those that this release
-# offers. metabase/ai_access.py keeps the same two lists, and a unit test compares them.
+# offers: all of them, build-sql since #433. metabase/ai_access.py keeps the same two lists, and
+# a unit test compares them.
 AI_LEVELS="off answers explore build build-sql"
-AI_LEVELS_OFFERED="off answers explore build"
+AI_LEVELS_OFFERED="off answers explore build build-sql"
 
 # The OAuth clients of the MCP server of Metabase (ADR-0031): the address to which the Claude apps
 # return after a person signs in; the port of the callback of Claude Code that ai connect
@@ -693,14 +694,6 @@ ai_offered_words() {
   printf '%s' "$AI_LEVELS_OFFERED" | sed 's/ /, /g'
 }
 
-# Print why this release does not offer the level $1.
-ai_not_offered_reason() {
-  case "$1" in
-    build-sql) printf 'It comes after the first release of the AI layer, and until then SQL from AI clients goes through MCP Toolbox, ./agoranomos mcp warehouse (ADR-0017)' ;;
-    *) printf 'This release does not offer it yet (ADR-0017)' ;;
-  esac
-}
-
 # Print the two switches of Metabase that follow the level $1, as .env holds them: METABASE_MCP,
 # the MCP server, on from answers up, and METABASE_MCP_SQL, the SQL that a client writes, on only
 # at build-sql (ADR-0017).
@@ -722,7 +715,7 @@ ai_problem() {
   if [ -z "$(ai_rank "$ai_level")" ]; then
     printf 'METABASE_AI_LEVEL in .env is not a level of AI access in Metabase: run ./agoranomos ai set with one of %s' "$(ai_offered_words)"
   elif ! ai_offered "$ai_level"; then
-    printf 'METABASE_AI_LEVEL=%s in .env is a level that this release does not offer. %s. Run ./agoranomos ai set with one of %s' "$ai_level" "$(ai_not_offered_reason "$ai_level")" "$(ai_offered_words)"
+    printf 'METABASE_AI_LEVEL=%s in .env is a level that this release does not offer yet (ADR-0017). Run ./agoranomos ai set with one of %s' "$ai_level" "$(ai_offered_words)"
   elif [ -z "$(ai_rank "$ai_default")" ] || [ "$ai_default" = off ]; then
     printf 'METABASE_AI_DEFAULT_LEVEL in .env is not a level that every account can get, from answers up: run ./agoranomos ai set %s --default <level>' "$ai_level"
   elif [ "$ai_level" != off ] && [ "$(ai_rank "$ai_default")" -gt "$(ai_rank "$ai_level")" ]; then
@@ -2870,7 +2863,7 @@ cmd_ai() {
   [ -n "$(ai_rank "$new_level")" ] ||
     die "$new_level is not a level of AI access in Metabase: the levels that this release offers are $(ai_offered_words)"
   ai_offered "$new_level" ||
-    die "this release does not offer the level $new_level. $(ai_not_offered_reason "$new_level"). The levels that it offers are $(ai_offered_words)"
+    die "this release does not offer the level $new_level yet (ADR-0017). The levels that it offers are $(ai_offered_words)"
   if [ -n "$new_default" ]; then
     if [ -z "$(ai_rank "$new_default")" ] || [ "$new_default" = off ]; then
       die "$new_default is not a level that every account can get: the default level is answers or higher, and off is for the level of the deployment"

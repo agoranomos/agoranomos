@@ -6,23 +6,16 @@ graph, and run metabase-init once more, and the dry run of ./agoranomos ai diff,
 nothing to change then. They print names, levels and permissions, never a value of .env.
 """
 
-import base64
-import hashlib
-import html
-import json
 import re
-import secrets
 import subprocess
-import urllib.error
-import urllib.parse
-import urllib.request
 
 import ai_access
 import pytest
 import skips
 from metabase_content import another_account, get, group_ids, run_job, warehouse_database_id
+from metabase_mcp import mcp_status, oauth_token
 from services import AI_LEVEL, AI_ON, SERVER
-from stack_helpers import REPO_ROOT, Secret, SecretHeaders, leaked
+from stack_helpers import REPO_ROOT, leaked
 from stack_helpers import secrets as env_secrets
 
 pytestmark = skips.skipif(not AI_ON, "ai-access-off", "AI access in Metabase is off in .env")
@@ -161,115 +154,6 @@ def test_ai_shows_the_groups_of_the_setup_and_their_members(env, default):
 
 # The OAuth clients of the MCP server (ADR-0031): a client that ai connect registers reaches the
 # MCP server with the token of an account, until ai revoke deletes it from the tables of Metabase.
-
-
-class KeepRedirects(urllib.request.HTTPRedirectHandler):
-    """Hands a redirect back as the answer: the code of OAuth comes in the address of one."""
-
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-OAUTH = urllib.request.build_opener(urllib.request.ProxyHandler({}), KeepRedirects())
-
-
-def oauth_send(method, url, form=None, headers=None, body=None):
-    """One request of the flow of OAuth, with a form or a JSON body: the status, the headers and
-    the text of the answer."""
-    request = urllib.request.Request(url, headers=dict(headers or {}), method=method)
-    if form is not None:
-        request.add_header("Content-Type", "application/x-www-form-urlencoded")
-        request.data = urllib.parse.urlencode(form).encode()
-    elif body is not None:
-        request.add_header("Content-Type", "application/json")
-        request.data = json.dumps(body).encode()
-    try:
-        with OAUTH.open(request, timeout=30) as response:
-            return response.status, response.headers, response.read().decode()
-    except urllib.error.HTTPError as error:
-        return error.code, error.headers, error.read().decode()
-
-
-def oauth_token(metabase_url, person, client_id, redirect):
-    """The access token of the account that person signs in, for the client, by the flow of a
-    public client with PKCE: the request to authorize, the approval on the consent page, which
-    Metabase guards with a cookie, and the exchange of the code."""
-    _, _, text = oauth_send("GET", f"{metabase_url}/.well-known/oauth-protected-resource/api/mcp")
-    resource = json.loads(text)
-    verifier = Secret(secrets.token_urlsafe(48))
-    digest = hashlib.sha256(verifier.encode()).digest()
-    query = urllib.parse.urlencode(
-        {
-            "response_type": "code",
-            "client_id": client_id,
-            "redirect_uri": redirect,
-            "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
-            "code_challenge_method": "S256",
-            "state": "stack-test",
-            "scope": " ".join(resource["scopes_supported"]),
-            "resource": resource["resource"],
-        }
-    )
-    status, headers, page = oauth_send(
-        "GET", f"{metabase_url}/oauth/authorize?{query}", None, person
-    )
-    assert status == 200, f"the request to authorize got HTTP {status}"
-    form = {
-        name: html.unescape(value)
-        for name, value in re.findall(
-            r'<input name="([a-z_]+)" type="hidden" value="([^"]*)"', page
-        )
-    }
-    cookies = "; ".join(c.split(";", 1)[0] for c in headers.get_all("Set-Cookie") or [])
-    status, headers, _ = oauth_send(
-        "POST",
-        f"{metabase_url}/oauth/authorize/decision",
-        {**form, "approved": "true"},
-        SecretHeaders({**person, "Cookie": Secret(cookies)}),
-    )
-    location = urllib.parse.urlparse(headers.get("Location") or "")
-    assert status == 302, f"the approval got HTTP {status}"
-    assert f"{location.scheme}://{location.netloc}{location.path}" == redirect
-    code = Secret(urllib.parse.parse_qs(location.query)["code"][0])
-    status, _, text = oauth_send(
-        "POST",
-        f"{metabase_url}/oauth/token",
-        {
-            "grant_type": "authorization_code",
-            "code": code,
-            "redirect_uri": redirect,
-            "client_id": client_id,
-            "code_verifier": verifier,
-            "resource": resource["resource"],
-        },
-    )
-    assert status == 200, f"the exchange of the code got HTTP {status}"
-    return Secret(json.loads(text)["access_token"])
-
-
-# The first call of a session of MCP.
-INITIALIZE = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "agoranomos-stack-test", "version": "1"},
-    },
-}
-
-
-def mcp_status(metabase_url, token):
-    """The status that the MCP server of Metabase answers to an initialize with the token."""
-    headers = SecretHeaders(
-        {
-            "Accept": "application/json, text/event-stream",
-            "Authorization": Secret("Bearer " + token),
-        }
-    )
-    status, _, _ = oauth_send("POST", f"{metabase_url}/api/mcp", headers=headers, body=INITIALIZE)
-    return status
 
 
 def client_id_of(result):

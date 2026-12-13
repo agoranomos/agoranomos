@@ -2,19 +2,23 @@
 
 test_ai_access.py checks the permissions of the level that .env holds. These tests change the
 level as a deployment does, with ./agoranomos ai set and ./agoranomos up, which applies it and
-restarts Metabase: they raise it to build with the default answers, then lower it to explore, to
-answers, and to off with the default explore. After each start they read the groups of the setup
-and their members, the data graph and the collection graph, a draft that a member of the group of
-build made in Workspace, the MCP server and the OAuth clients. A lower level removes nothing: the
-groups keep their members and the draft stays, at off the permissions stay as answers left them,
-and ./agoranomos deletes every OAuth client (ADR-0031). At the end the stack has the level and the
-default level that it had before, which the job of CI sets to off and explore.
+restarts Metabase: they raise it to build with the default answers, then to build-sql (#433), then
+lower it to explore, to answers, and to off with the default explore. After each start they read
+the groups of the setup and their members, the data graph and the collection graph, a draft that a
+member of the group of build made in Workspace, the MCP server and the OAuth clients. At build-sql
+the same member, through a client of ./agoranomos ai connect, runs SQL on the marts once the group
+of build-sql has them, and saves a SQL question; at explore the SQL that a client writes is off
+again, and ./agoranomos up warns about that question. A lower level removes nothing: the groups
+keep their members, the draft and the question stay, at off the permissions stay as answers left
+them, and ./agoranomos deletes every OAuth client (ADR-0031). At the end the stack has the level
+and the default level that it had before, which the job of CI sets to off and explore.
 
 They change .env and restart Metabase several times, so they run only with AGORANOMOS_AI_LEVELS=1,
 which the job of the Stack workflow with another AI setting sets: a run of every stack test leaves
 them out. They print names, levels and permissions, never a value of .env.
 """
 
+import json
 import os
 import secrets
 import subprocess
@@ -31,6 +35,7 @@ from metabase_content import (
     put,
     warehouse_database_id,
 )
+from metabase_mcp import mcp_tool, oauth_token
 from stack_helpers import REPO_ROOT, http_json, leaked, read_env
 from stack_helpers import secrets as env_secrets
 
@@ -46,9 +51,10 @@ pytestmark = [
 
 EXPLORERS = ai_access.GROUPS["explore"]
 BUILDERS = ai_access.GROUPS["build"]
-# The groups whose permissions the tests read: All Users and the two groups of the setup that the
-# level build with the default answers creates.
-NAMES = ("All Users", EXPLORERS, BUILDERS)
+SQL_BUILDERS = ai_access.GROUPS["build-sql"]
+# The groups of the setup that the tests read: the two that the level build with the default
+# answers creates, and the one that build-sql adds.
+SETUP = (EXPLORERS, BUILDERS, SQL_BUILDERS)
 # The longest start of the stack that a change of the level needs: the one-shot jobs again, and a
 # new container of Metabase.
 UP_SECONDS = 1800
@@ -57,6 +63,12 @@ UP_SECONDS = 1800
 ROOT_KEY = "agoranomos"
 # The port to which the client of these tests returns, another than that of test_ai_access.py.
 PORT = "47998"
+# SQL on the marts, which the role of Metabase reads, and on the core, which it does not.
+ON_THE_MARTS = "SELECT count(*) AS platforms FROM marts.ad_platforms"
+ON_THE_CORE = "SELECT count(*) AS loads FROM core.loads"
+# The start of the warning of ./agoranomos up about the SQL questions of the members of the groups
+# of the setup, below build-sql.
+SQL_WARNING = "members of the groups of the setup saved 1 SQL question, still running at the level"
 
 
 def agoranomos(env, *args, timeout=300):
@@ -83,15 +95,15 @@ def settings():
 
 def set_level(env, level, default):
     """Write the level and the default level into .env with ./agoranomos ai set, and apply them
-    with ./agoranomos up, as a deployment does."""
+    with ./agoranomos up, as a deployment does: the result of up."""
     agoranomos(env, "ai", "set", level, "--default", default)
     assert settings() == {
         "METABASE_AI_LEVEL": level,
         "METABASE_AI_DEFAULT_LEVEL": default,
         "METABASE_MCP": "false" if level == "off" else "true",
-        "METABASE_MCP_SQL": "false",
+        "METABASE_MCP_SQL": "true" if level == "build-sql" else "false",
     }
-    agoranomos(env, "up", timeout=UP_SECONDS)
+    return agoranomos(env, "up", timeout=UP_SECONDS)
 
 
 @pytest.fixture(scope="module")
@@ -135,7 +147,7 @@ def setup_groups(metabase_url, session):
     """The groups of the setup that Metabase has, by name, with their IDs as the graphs name
     them."""
     groups = get(metabase_url, session, "/api/permissions/group")
-    return {g["name"]: str(g["id"]) for g in groups if g["name"] in (EXPLORERS, BUILDERS)}
+    return {g["name"]: str(g["id"]) for g in groups if g["name"] in SETUP}
 
 
 def permissions(metabase_url, session):
@@ -204,6 +216,32 @@ def a_draft_in_workspace(metabase_url, person, workspace):
     )
 
 
+def sql_switch(metabase_url, session):
+    """Whether Metabase runs the SQL that a client writes: its setting mcp-execute-sql-enabled,
+    which METABASE_MCP_SQL sets through MB_MCP_EXECUTE_SQL_ENABLED."""
+    return get(metabase_url, session, "/api/session/properties")["mcp-execute-sql-enabled"]
+
+
+def client_id_of(result):
+    """The client ID that ./agoranomos ai connect printed."""
+    [found] = [
+        line.split("Its client ID: ", 1)[1].split()[0]
+        for line in result.stdout.splitlines()
+        if "Its client ID: " in line
+    ]
+    return found
+
+
+def execute_sql(metabase_url, token, database, sql):
+    """The tool execute_sql of the MCP server of Metabase: whether the result is an error, and
+    its text, which the call must answer with HTTP 200."""
+    status, error, text = mcp_tool(
+        metabase_url, token, "execute_sql", {"database_id": database, "sql": sql}
+    )
+    assert status == 200, f"execute_sql got HTTP {status}"
+    return error, text
+
+
 def draft_stays(metabase_url, session, made):
     """Whether the draft that the member made at build is still in Workspace, out of the trash."""
     assert "draft" in made, "the test of the level build made no draft"
@@ -216,12 +254,18 @@ def test_raising_the_level_to_build_creates_the_groups_and_sets_their_permission
     env, metabase_url, session, start, member, made
 ):
     set_level(env, "build", "answers")
-    assert set(setup_groups(metabase_url, session)) == {EXPLORERS, BUILDERS}
-    assert permissions(metabase_url, session) == {
+    groups = setup_groups(metabase_url, session)
+    assert {EXPLORERS, BUILDERS} <= set(groups)
+    expected = {
         "All Users": ("no", "none"),
         EXPLORERS: ("query-builder", "none"),
         BUILDERS: ("query-builder", "write"),
     }
+    if SQL_BUILDERS in groups:
+        # The group of build-sql of an earlier run of the tests gets the ceiling, build.
+        expected[SQL_BUILDERS] = ("query-builder", "write")
+    assert permissions(metabase_url, session) == expected
+    assert sql_switch(metabase_url, session) is False
     assert package_is_view_only(metabase_url, session)
     assert mcp_status(metabase_url) == 401
     assert nothing_to_change(env)
@@ -240,20 +284,95 @@ def test_raising_the_level_to_build_creates_the_groups_and_sets_their_permission
     made["draft"] = draft["id"]
 
 
-def test_lowering_the_level_to_explore_takes_workspace_from_the_group_of_build(
+def test_raising_the_level_to_build_sql_gives_its_group_sql_on_the_marts(
     env, metabase_url, session, start, member, made
 ):
-    set_level(env, "explore", "answers")
+    set_level(env, "build-sql", "answers")
     groups = setup_groups(metabase_url, session)
-    assert set(groups) == {EXPLORERS, BUILDERS}
+    assert set(groups) == set(SETUP)
+    assert permissions(metabase_url, session) == {
+        "All Users": ("no", "none"),
+        EXPLORERS: ("query-builder", "none"),
+        BUILDERS: ("query-builder", "write"),
+        SQL_BUILDERS: ("query-builder-and-native", "write"),
+    }
+    assert package_is_view_only(metabase_url, session)
+    assert mcp_status(metabase_url) == 401
+    assert sql_switch(metabase_url, session) is True
+    assert nothing_to_change(env)
+    # The member of the group of build connects a client, which asks for every scope of the MCP
+    # server, agent:sql:run among them.
+    user, person = member
+    made["client"] = client_id_of(agoranomos(env, "ai", "connect", "claude-code", "--port", PORT))
+    made["token"] = oauth_token(
+        metabase_url, person, made["client"], f"http://localhost:{PORT}/callback"
+    )
+    warehouse = warehouse_database_id(metabase_url, session)
+    # The switch is on, but the account has no native queries: Metabase refuses the SQL.
+    error, text = execute_sql(metabase_url, made["token"], warehouse, ON_THE_MARTS)
+    assert error, "execute_sql ran for a member of the group of build"
+    assert "permission to run native queries" in text, text
+    post(
+        metabase_url,
+        session,
+        "/api/permissions/membership",
+        {"group_id": int(groups[SQL_BUILDERS]), "user_id": int(user)},
+    )
+    # In the group of build-sql, the same token runs SQL on the marts, and none on the core,
+    # which the role of Metabase cannot read.
+    error, text = execute_sql(metabase_url, made["token"], warehouse, ON_THE_MARTS)
+    assert not error, text
+    [[platforms]] = json.loads(text)["rows"]
+    assert platforms > 0
+    error, _ = execute_sql(metabase_url, made["token"], warehouse, ON_THE_CORE)
+    assert error, "execute_sql read the core"
+    # A SQL question in Workspace, which the lower levels keep and up warns about.
+    name = f"stack-test SQL {secrets.token_hex(4)}"
+    question = {
+        "method": "create",
+        "name": name,
+        "native": {"database_id": warehouse, "sql": ON_THE_MARTS},
+        "collection_id": workspace_id(metabase_url, session),
+    }
+    status, error, text = mcp_tool(metabase_url, made["token"], "question_write", question)
+    assert (status, error) == (200, False), text
+    [made["question"]] = [
+        c["id"] for c in get(metabase_url, session, "/api/card?f=all") if c.get("name") == name
+    ]
+
+
+def test_lowering_the_level_to_explore_takes_workspace_and_sql_from_the_groups(
+    env, metabase_url, session, start, member, made
+):
+    started = set_level(env, "explore", "answers")
+    groups = setup_groups(metabase_url, session)
+    assert set(groups) == set(SETUP)
     assert member[0] in members_of(metabase_url, session, groups[BUILDERS])
+    assert member[0] in members_of(metabase_url, session, groups[SQL_BUILDERS])
     assert permissions(metabase_url, session) == {
         "All Users": ("no", "none"),
         EXPLORERS: ("query-builder", "none"),
         BUILDERS: ("query-builder", "none"),
+        SQL_BUILDERS: ("query-builder", "none"),
     }
     assert package_is_view_only(metabase_url, session)
     assert draft_stays(metabase_url, session, made)
+    # The SQL that a client writes is off, and the SQL question of the member keeps running, which
+    # up names.
+    assert sql_switch(metabase_url, session) is False
+    assert "question" in made, "the test of the level build-sql saved no SQL question"
+    [warning] = [line for line in started.stderr.splitlines() if SQL_WARNING in line]
+    assert warning.endswith(f"explore, which writes no SQL: {made['question']}"), warning
+    ran = post(metabase_url, session, f"/api/card/{made['question']}/query", {})
+    assert ran.get("status") == "completed", ran.get("status")
+    try:
+        error, text = execute_sql(
+            metabase_url, made["token"], warehouse_database_id(metabase_url, session), ON_THE_MARTS
+        )
+        assert error, "execute_sql ran at explore"
+        assert "disabled on this instance" in text, text
+    finally:
+        agoranomos(env, "ai", "revoke", made["client"])
     status, draft = a_draft_in_workspace(
         metabase_url, member[1], workspace_id(metabase_url, session)
     )
@@ -268,12 +387,13 @@ def test_lowering_the_level_to_answers_takes_the_query_builder_from_every_group(
 ):
     set_level(env, "answers", "answers")
     groups = setup_groups(metabase_url, session)
-    assert set(groups) == {EXPLORERS, BUILDERS}
+    assert set(groups) == set(SETUP)
     assert member[0] in members_of(metabase_url, session, groups[BUILDERS])
     assert permissions(metabase_url, session) == {
         "All Users": ("no", "none"),
         EXPLORERS: ("no", "none"),
         BUILDERS: ("no", "none"),
+        SQL_BUILDERS: ("no", "none"),
     }
     assert package_is_view_only(metabase_url, session)
     assert draft_stays(metabase_url, session, made)
@@ -288,10 +408,10 @@ def test_lowering_the_level_to_off_keeps_the_permissions_and_deletes_the_clients
     assert "Its client ID: " in connected.stdout
     try:
         set_level(env, "off", "explore")
-        # The tests leave the draft and the member at the end; the groups stay, as a lower level
-        # removes nothing.
+        # The tests leave the draft, the SQL question and the member at the end; the groups
+        # stay, as a lower level removes nothing.
         groups = setup_groups(metabase_url, session)
-        assert set(groups) == {EXPLORERS, BUILDERS}
+        assert set(groups) == set(SETUP)
         assert member[0] in members_of(metabase_url, session, groups[BUILDERS])
         # At off the setup changes no permission: All Users does not get back what it had before
         # the first level.
@@ -299,6 +419,7 @@ def test_lowering_the_level_to_off_keeps_the_permissions_and_deletes_the_clients
             "All Users": ("no", "none"),
             EXPLORERS: ("no", "none"),
             BUILDERS: ("no", "none"),
+            SQL_BUILDERS: ("no", "none"),
         }
         assert package_is_view_only(metabase_url, session)
         assert draft_stays(metabase_url, session, made)
@@ -309,3 +430,5 @@ def test_lowering_the_level_to_off_keeps_the_permissions_and_deletes_the_clients
     finally:
         if "draft" in made:
             put(metabase_url, session, f"/api/collection/{made['draft']}", {"archived": True})
+        if "question" in made:
+            put(metabase_url, session, f"/api/card/{made['question']}", {"archived": True})
