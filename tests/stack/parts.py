@@ -66,6 +66,9 @@ GROUPS: tuple[tuple[str, ...], ...] = (
         "test_dbt_metadata.py",  # 10, and 6 to 8
         "test_advertising.py",
         "test_ai_access.py",
+        # Only with AGORANOMOS_AI_LEVELS=1, which the job with another AI setting sets, and so no
+        # time here: it skips in the jobs of the parts.
+        "test_ai_levels.py",
         "test_marts_init.py",
         "test_metabase_metadata.py",
         # A load and a run of the transform, as test_restatements.py: about 8 minutes by that

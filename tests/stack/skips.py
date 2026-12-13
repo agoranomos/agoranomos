@@ -12,8 +12,10 @@ tests, and each of those jobs lists its conditions in the variable AGORANOMOS_ST
 While that variable is set, a skip whose condition it does not list fails, and so does a skip that
 names no condition, such as one that pytest makes itself; conftest.py also checks that the
 conditions that .env shows are those that the variable lists (of_env). Without it, as in a run of
-a contributor, a skip is a skip. A job of its own, such as one with another AI setting, sets the
-variable with the conditions that hold in it, and the conditions that a new skip needs go here.
+a contributor, a skip is a skip. A job that changes its setting between two runs of the tests,
+such as the job with another AI setting, which runs them at the level off and then at answers,
+counts as a job for each setting here, and sets the variable on each step that runs the tests. The
+conditions that a new skip needs go here.
 """
 
 import os
@@ -27,12 +29,19 @@ import pytest
 VARIABLE = "AGORANOMOS_STACK_CONDITIONS"
 
 # The jobs of the Stack workflow, by the job and, in local mode with the demo, the variant of
-# Airflow: the architecture and the part of a job change none of its conditions.
+# Airflow: the architecture and the part of a job change none of its conditions. The job ai-setting
+# runs the tests at two settings of AI access, and counts as a job for each, by the level of AI
+# access in Metabase: off, with the MCP server of the warehouse off, then answers, with that of
+# Airflow off.
 LOCAL = "local (local)"
 CELERY = "local (celery)"
 NO_DEMO = "no-demo"
 SERVER = "server"
-JOBS = (LOCAL, CELERY, NO_DEMO, SERVER)
+AI_OFF = "ai-setting (off)"
+AI_ANSWERS = "ai-setting (answers)"
+# The jobs that run the tests in the common AI setting, that of .env.example in local mode.
+COMMON = (LOCAL, CELERY, NO_DEMO, SERVER)
+JOBS = (*COMMON, AI_OFF, AI_ANSWERS)
 
 
 @dataclass(frozen=True)
@@ -51,37 +60,42 @@ CONDITIONS: dict[str, Condition] = {
         (NO_DEMO,),
     ),
     "local-mode": Condition(
-        "COMPOSE_PROFILES in .env does not list server: no proxy", (LOCAL, CELERY, NO_DEMO)
+        "COMPOSE_PROFILES in .env does not list server: no proxy",
+        (LOCAL, CELERY, NO_DEMO, AI_OFF, AI_ANSWERS),
     ),
     "local-executor": Condition(
         "COMPOSE_FILE in .env does not list compose.celery.yaml: no broker and no worker",
-        (LOCAL, NO_DEMO, SERVER),
+        (LOCAL, NO_DEMO, SERVER, AI_OFF, AI_ANSWERS),
     ),
     "no-ops": Condition(
-        "COMPOSE_PROFILES in .env does not list ops: no backup service", (LOCAL, CELERY, NO_DEMO)
+        "COMPOSE_PROFILES in .env does not list ops: no backup service",
+        (LOCAL, CELERY, NO_DEMO, AI_OFF, AI_ANSWERS),
     ),
     "no-ai-profile": Condition(
         "COMPOSE_PROFILES in .env does not list ai: no container of the MCP servers",
         (NO_DEMO, SERVER),
     ),
     "warehouse-mcp-off": Condition(
-        "WAREHOUSE_MCP in .env is not true: the role ai_reader cannot sign in", (SERVER,)
+        "WAREHOUSE_MCP in .env is not true: the role ai_reader cannot sign in", (SERVER, AI_OFF)
     ),
     "airflow-mcp-on": Condition(
-        "AIRFLOW_MCP in .env is true: the Airflow user ai exists", (LOCAL, CELERY, NO_DEMO)
+        "AIRFLOW_MCP in .env is true: the Airflow user ai exists", (LOCAL, CELERY, NO_DEMO, AI_OFF)
     ),
-    "airflow-mcp-off": Condition("AIRFLOW_MCP in .env is not true: no Airflow user ai", (SERVER,)),
+    "airflow-mcp-off": Condition(
+        "AIRFLOW_MCP in .env is not true: no Airflow user ai", (SERVER, AI_ANSWERS)
+    ),
     "ai-access-on": Condition(
-        "METABASE_AI_LEVEL in .env is not off: the MCP server of Metabase is on", JOBS
+        "METABASE_AI_LEVEL in .env is not off: the MCP server of Metabase is on",
+        (*COMMON, AI_ANSWERS),
     ),
     "ai-access-off": Condition(
-        "METABASE_AI_LEVEL in .env is off or unset: the MCP server of Metabase is off", ()
+        "METABASE_AI_LEVEL in .env is off or unset: the MCP server of Metabase is off", (AI_OFF,)
     ),
     "opt-in": Condition(
         "the test runs only when a variable of the command asks for it (AGORANOMOS_PROFILE, "
-        "AGORANOMOS_UPGRADE, AGORANOMOS_ROUNDTRIP or AGORANOMOS_RESTORE_TESTS), and this run of "
-        "pytest does not",
-        JOBS,
+        "AGORANOMOS_UPGRADE, AGORANOMOS_ROUNDTRIP, AGORANOMOS_RESTORE_TESTS or "
+        "AGORANOMOS_AI_LEVELS), and this run of pytest does not",
+        COMMON,
     ),
     "no-transform-yet": Condition(
         "no load and run of the transform has built the model and the tables of ops yet, as on a "
