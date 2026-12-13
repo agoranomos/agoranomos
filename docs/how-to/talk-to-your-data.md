@@ -106,7 +106,7 @@ Start with questions such as these:
 - "Build a dashboard of the spend and the conversions of the last 30 days by client, in Workspace."
 - In Claude Code: "Why did the last run of the transform fail?" or "What does `conversions` in `ad_stats_campaign_daily` count?"
 
-Each answer is as good as the definitions behind it, which [The data model](../reference/data-model.md) describes. Money across accounts adds up in the reporting currency, and a day is the day in the time zone of each account. The data is that of the demo until you connect a real platform: today, [Google Ads](connect-google-ads.md) or [Meta](connect-meta.md).
+Each answer is as good as the definitions behind it, which [The data model](../reference/data-model.md) describes. The ratios, such as CTR, CPC and ROAS, are metrics of Metabase, and the view `marts.metric_definitions` holds the same definitions for the server of the warehouse, each with its formula in SQL, so that a client that writes SQL and Metabase give one number ([The marts](../reference/data-model.md#the-marts)). Money across accounts adds up in the reporting currency, and a day is the day in the time zone of each account. The data is that of the demo until you connect a real platform: today, [Google Ads](connect-google-ads.md) or [Meta](connect-meta.md).
 
 ## Keep a session safe
 
