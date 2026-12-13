@@ -278,6 +278,7 @@ MART_KEYS = {
     "ad_groups": "[platform, account_id, ad_group_id]",
     "ads": "[platform, account_id, ad_group_id, ad_id]",
     "conversion_actions": "[platform, conversion_action_id]",
+    "metric_definitions": "[mart, metric_name]",
 }
 # The views of the facts (ADR-0037), whose tests read the days of the windows that the run pinned,
 # as those of the facts of the core do (ADR-0038): each test of the view of a whole table would
@@ -421,16 +422,21 @@ def test_metabase_gives_no_column_of_a_mart_another_type_by_its_name():
 
 
 # The columns of the marts that a filter offers as a list, each with a short list of values: the
-# platform, the status, the state and the type of a thing, a currency, and other codes. A boolean
-# is one too. The names are searched: ADR-0037.
+# platform, the status, the state and the type of a thing, a currency, and other codes, such as the
+# mart, the level, the columns and the unit of a metric (ADR-0043). A boolean is one too. The names
+# are searched: ADR-0037.
 LISTED_COLUMNS = {
     "ad_platform",
     "attribution_setting",
     "conversion_category",
     "cross_source",
     "currency",
+    "denominator",
     "kind",
+    "mart",
+    "metric_level",
     "mimics",
+    "numerator",
     "platform",
     "platform_category",
     "platform_name",
@@ -439,6 +445,8 @@ LISTED_COLUMNS = {
     "session_default_channel_group",
     "session_medium",
     "time_zone",
+    "unit",
+    "value_currency",
 }
 SEARCHED_COLUMNS = {"observed_name", "session_source"}
 
@@ -2885,9 +2893,9 @@ def test_every_test_that_blocks_carries_the_tag_critical_and_no_warning_does():
         for name, tagged, warns in tests:
             assert not (by_directory and tagged), (str(relative), name, "tagged twice")
             assert (by_directory or tagged) is (not warns), (str(relative), name)
-    # The tests of the base package, as of November 2026: a parser that found fewer would pass a
+    # The tests of the base package, as of December 2026: a parser that found fewer would pass a
     # test that lost its tag.
-    assert counted == 457, counted
+    assert counted == 473, counted
     for path in sorted((DBT / "tests").glob("*.sql")):
         text = path.read_text(encoding="utf-8")
         tagged = "{{ config(tags=['critical']) }}" in text
