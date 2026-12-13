@@ -38,10 +38,26 @@ def job(name: str) -> str:
     return re.split(r"^  [a-z][a-z-]*:$", block, maxsplit=1, flags=re.MULTILINE)[0]
 
 
+def steps(block: str) -> list[str]:
+    """The steps of a job, each from its dash."""
+    return block.split("\n      - ")[1:]
+
+
 def listed_in_workflow() -> dict[str, set[str]]:
     """The conditions that each job of the workflow lists, with the expression of the variant of
-    the job local worked out for each variant."""
-    found = {}
+    the job local worked out for each variant. The job ai-setting lists them on each step that runs
+    the tests, a job for each level of AI access that the name of the step gives."""
+    found: dict[str, set[str]] = {}
+    for step in steps(job("ai-setting")):
+        values = re.findall(r"^          AGORANOMOS_STACK_CONDITIONS: (.*)$", step, re.MULTILINE)
+        if not values:
+            continue
+        [value] = values
+        [level] = re.findall(r"^name: .* the level (\w+)$", step, re.MULTILINE)
+        names = set(value.split())
+        name = f"ai-setting ({level})"
+        assert found.setdefault(name, names) == names, f"the steps of {name} list other conditions"
+    assert "AGORANOMOS_STACK_CONDITIONS" not in job("ai-setting").split("steps:", 1)[0]
     for name in ("local", "no-demo", "server"):
         [value] = re.findall(r"^      AGORANOMOS_STACK_CONDITIONS: (.*)$", job(name), re.MULTILINE)
         expressions = re.findall(
@@ -74,11 +90,20 @@ def test_each_job_lists_the_conditions_that_skips_gives_it() -> None:
 EXAMPLE = helpers.read_env(REPO_ROOT / ".env.example")
 PROFILES = set(EXAMPLE["COMPOSE_PROFILES"].split(","))
 SERVER_SETTINGS = EXAMPLE | {"WAREHOUSE_MCP": "false", "AIRFLOW_MCP": "false"}
+# The job ai-setting sets the level off and the switch of the warehouse off with ./agoranomos ai
+# before its first start, and then the level answers, which takes the default level down to it, the
+# switch of the warehouse on and that of Airflow off; the ai profile stays in both.
+AI_OFF_SETTINGS = EXAMPLE | {"METABASE_AI_LEVEL": "off", "METABASE_MCP": "false"}
+AI_OFF_SETTINGS |= {"WAREHOUSE_MCP": "false"}
+AI_ANSWERS_SETTINGS = EXAMPLE | {"METABASE_AI_LEVEL": "answers"}
+AI_ANSWERS_SETTINGS |= {"METABASE_AI_DEFAULT_LEVEL": "answers", "AIRFLOW_MCP": "false"}
 ENVS = {
     "local (local)": (PROFILES, "local", EXAMPLE),
     "local (celery)": (PROFILES, "celery", EXAMPLE),
     "no-demo": ({"core"}, "local", EXAMPLE),
     "server": ((PROFILES - {"ai"}) | {"server", "ops"}, "local", SERVER_SETTINGS),
+    "ai-setting (off)": (PROFILES, "local", AI_OFF_SETTINGS),
+    "ai-setting (answers)": (PROFILES, "local", AI_ANSWERS_SETTINGS),
 }
 
 
