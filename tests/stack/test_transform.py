@@ -80,6 +80,7 @@ MARTS = (
     "ad_groups",
     "ads",
     "conversion_actions",
+    "metric_definitions",
 )
 # The views of the facts and their facts in the core, with a measure of each (ADR-0037).
 FACT_VIEWS = {

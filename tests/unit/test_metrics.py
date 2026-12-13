@@ -239,6 +239,33 @@ def test_a_metric_of_a_mart_with_partial_days_takes_whole_days_only():
     assert having == ["ad_stats_campaign_daily"]
 
 
+def test_the_view_of_the_definitions_makes_its_rows_by_the_rules_of_the_metrics():
+    # ADR-0043: marts.metric_definitions takes its rows from the same YAML, through a macro of dbt
+    # that writes the rules of this module once more in Jinja: the slug of the KPI, the name of the
+    # metric with its level, a ratio of sums times the scale, and the whole days of a mart with
+    # PARTIAL_DAY. The stack test of the view holds its rows to the metrics of Metabase; this one
+    # keeps the two copies of the rules side by side.
+    macro = (MARTS_YAML.parents[2] / "macros" / "metric_definitions.sql").read_text(
+        encoding="utf-8"
+    )
+    view = (MARTS_YAML.parent / "metric_definitions.sql").read_text(encoding="utf-8")
+    assert "{{ metric_definitions() }}" in view
+    assert "ref(" not in view
+    assert "source(" not in view
+    assert "modules.re.sub('[^a-z0-9]+', '_', kpi.lower()).strip('_')" in macro
+    [cost] = mx.declared(export({**CTR, "name": "Cost per Conversion"}, level="Ads"))
+    assert (cost.slug, cost.name) == ("cost_per_conversion", "Cost per Conversion (Ads)")
+    assert "kpi ~ ' (' ~ level ~ ')'" in macro
+    assert f"{mx.PARTIAL_DAY!r} in mart.columns".replace('"', "'") in macro
+    assert f" filter (where not {mx.PARTIAL_DAY})" in macro
+    assert "' as numeric) / nullif(sum(' ~ metric.get('denominator') ~ ')' ~ only" in macro
+    assert "('' if scale == 1 else ' * ' ~ scale)" in macro
+    assert "metric.get('scale', 1)" in macro
+    assert "metric.get('format', 'number')" in macro
+    assert set(mx.FORMATS) == {"percent", "currency", "number"}
+    assert '["percent", "currency", "number"]' in MARTS_YAML.read_text(encoding="utf-8")
+
+
 def test_the_metrics_and_their_terms_come_once_and_an_edit_goes_back(metabase, tmp_path):
     state, client = metabase
     registry = ct.Registry(tmp_path / "content.json")
