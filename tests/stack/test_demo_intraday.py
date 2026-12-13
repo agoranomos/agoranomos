@@ -43,6 +43,7 @@ from decimal import Decimal
 
 import memory_report
 import pytest
+import skips
 from agoranomos_pipelines import intraday
 from agoranomos_pipelines.demo import common, platforms, search
 from airflow_api import (
@@ -347,9 +348,10 @@ def test_the_short_cycle_writes_partial_days_that_the_daily_load_replaces(
     env, airflow_url, token, idle, capsys
 ):
     if intraday.period(env.get("AGORANOMOS_INTRADAY_HOURS") or "") != 0:
-        pytest.skip(
+        skips.skip(
+            "own-settings",
             "the short cycle of the demo runs on its schedule here, and unpaused it would load at "
-            "once: the test runs it by hand with AGORANOMOS_INTRADAY_HOURS=0, as CI does"
+            "once: the test runs it by hand with AGORANOMOS_INTRADAY_HOURS=0, as CI does",
         )
     start = time.time()
     sks = dict(rows(env, SKS))

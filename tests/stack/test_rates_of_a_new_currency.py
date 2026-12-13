@@ -29,6 +29,7 @@ The assertions print codes, IDs, days, counts and states, never a secret.
 from datetime import date, timedelta
 
 import pytest
+import skips
 from agoranomos_pipelines import rates
 from agoranomos_pipelines.demo import fx, world
 from airflow_api import is_busy, task_instances, trigger, unpause, wait_for_dag, wait_for_run
@@ -149,7 +150,10 @@ def idle(env, airflow_url, token):
     quarantine, and the core holds no rate of the currency of the test, in any reporting
     currency."""
     if reporting(env) == CURRENCY:
-        pytest.skip(f"the reporting currency of the stack is {CURRENCY}, the currency of the test")
+        skips.skip(
+            "own-settings",
+            f"the reporting currency of the stack is {CURRENCY}, the currency of the test",
+        )
     wait_for_dag(airflow_url, token, TRANSFORM)
     wait_for(
         lambda: not is_busy(airflow_url, token, TRANSFORM, assets=ASSETS),

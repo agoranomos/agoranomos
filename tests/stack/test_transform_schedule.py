@@ -11,6 +11,7 @@ followed. The assertions print ids, states and URIs, never a secret.
 from urllib.parse import quote
 
 import pytest
+import skips
 from agoranomos_pipelines.demo import platforms
 from airflow_api import (
     api,
@@ -26,8 +27,8 @@ from services import DEMO
 from stack_helpers import wait_for
 
 pytestmark = [
-    pytest.mark.skipif(
-        not DEMO, reason="the demo is off: COMPOSE_PROFILES in .env does not list demo"
+    skips.skipif(
+        not DEMO, "no-demo", "the demo is off: COMPOSE_PROFILES in .env does not list demo"
     ),
     pytest.mark.usefixtures("daily_load_paused"),
     pytest.mark.transform,

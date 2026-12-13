@@ -135,11 +135,11 @@ services:
       file: compose.yaml
       service: airflow-scheduler
     # Its own limit, in place of AIRFLOW_TASKS_MEMORY, the limit of the scheduler of compose.yaml,
-    # which runs the tasks of the LocalExecutor: the worker peaked at 1,175 MiB in a run of the
-    # transform of the demo (CI, 13 November 2026), which the formula of
-    # docs/reference/system-requirements.md turns into 1,536 MiB.
-    mem_limit: ${AIRFLOW_WORKER_MEMORY:-1536m}
-    memswap_limit: ${AIRFLOW_WORKER_MEMORY:-1536m}
+    # which runs the tasks of the LocalExecutor: the worker peaked at 1,260 MiB in the stack tests
+    # (CI, arm64, 8 December 2026), which the formula of docs/reference/system-requirements.md turns
+    # into 1,664 MiB.
+    mem_limit: ${AIRFLOW_WORKER_MEMORY:-1664m}
+    memswap_limit: ${AIRFLOW_WORKER_MEMORY:-1664m}
     command: ["celery", "worker"]
     # A stop waits up to a minute for the tasks that run, where Docker's default is 10 seconds:
     # Celery takes no new task and lets those end (a warm shutdown), and Docker then kills the worker

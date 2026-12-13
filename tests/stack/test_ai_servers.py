@@ -13,10 +13,11 @@ import subprocess
 from typing import Any
 
 import pytest
+import skips
 from services import AI_SERVERS
 from stack_helpers import REPO_ROOT, SecretHeaders, compose, http_json, warehouse_output
 
-pytestmark = pytest.mark.skipif(not AI_SERVERS, reason=".env does not list the ai profile")
+pytestmark = skips.skipif(not AI_SERVERS, "no-ai-profile", ".env does not list the ai profile")
 
 # The tools of ai/tools.yaml.
 WAREHOUSE_TOOLS = {"list_tables", "describe_table", "execute_sql"}
@@ -109,7 +110,7 @@ def switch_on(env: dict[str, str], server: str) -> bool:
 @pytest.fixture(scope="module")
 def warehouse_server(env):
     if not switch_on(env, "warehouse"):
-        pytest.skip("WAREHOUSE_MCP is off in .env")
+        skips.skip("warehouse-mcp-off", "WAREHOUSE_MCP is off in .env")
     session = Session("warehouse")
     yield session
     session.close()
@@ -118,7 +119,7 @@ def warehouse_server(env):
 @pytest.fixture(scope="module")
 def airflow_server(env):
     if not switch_on(env, "airflow"):
-        pytest.skip("AIRFLOW_MCP is off in .env")
+        skips.skip("airflow-mcp-off", "AIRFLOW_MCP is off in .env")
     session = Session("airflow")
     yield session
     session.close()
@@ -235,7 +236,10 @@ def test_the_airflow_server_refuses_every_tool_that_writes(airflow_server, tool,
 
 def test_the_airflow_user_ai_is_a_viewer(env, airflow_url):
     if not switch_on(env, "airflow"):
-        pytest.skip("AIRFLOW_MCP is off in .env: the user ai is gone, as a test below checks")
+        skips.skip(
+            "airflow-mcp-off",
+            "AIRFLOW_MCP is off in .env: the user ai is gone, as a test below checks",
+        )
     status, body = http_json(
         "POST",
         f"{airflow_url}/auth/token",
@@ -268,7 +272,7 @@ def test_a_server_whose_switch_is_off_does_not_start(server):
 
 def test_the_airflow_user_ai_is_gone_while_its_switch_is_off(env, airflow_url):
     if switch_on(env, "airflow"):
-        pytest.skip("AIRFLOW_MCP is on in .env")
+        skips.skip("airflow-mcp-on", "AIRFLOW_MCP is on in .env")
     status, _ = http_json(
         "POST",
         f"{airflow_url}/auth/token",

@@ -18,6 +18,7 @@ import secrets
 from types import SimpleNamespace
 
 import pytest
+import skips
 from agoranomos_pipelines import maintenance
 from agoranomos_pipelines.demo import platforms
 from airflow_api import is_busy, run_dag, task_instances, wait_for_dag
@@ -522,7 +523,7 @@ def test_core_loads_keep_what_staging_and_the_next_window_read(env, run):
 @pytest.mark.demo
 def test_a_stop_of_100_days_keeps_what_the_demo_reads(run):
     if not run.demo:
-        pytest.skip("the demo has no raw schema raw_demo_search yet")
+        skips.skip("no-transform-yet", "the demo has no raw schema raw_demo_search yet")
     # The next load of each account starts where it would have, dlt restores the same state,
     # has_loads still finds a load, and the next pin takes the same rows.
     assert run.after == run.before
@@ -537,7 +538,10 @@ def test_a_stop_of_100_days_keeps_what_the_demo_reads(run):
 
 def test_ops_records_the_disk_and_metabase_reads_it(env, run):
     if not run.ops_tables:
-        pytest.skip("no run of the transform has made the tables of ops of the maintenance yet")
+        skips.skip(
+            "no-transform-yet",
+            "no run of the transform has made the tables of ops of the maintenance yet",
+        )
     row = sql(
         env,
         "SELECT disk_bytes > 0, disk_free_bytes > 0, disk_free_bytes <= disk_bytes,"  # noqa: S608 (names, dates and a tag of the test)
@@ -550,7 +554,10 @@ def test_ops_records_the_disk_and_metabase_reads_it(env, run):
 
 def test_ops_records_the_steps_of_the_maintenance(env, run):
     if not run.ops_tables:
-        pytest.skip("no run of the transform has made the tables of ops of the maintenance yet")
+        skips.skip(
+            "no-transform-yet",
+            "no run of the transform has made the tables of ops of the maintenance yet",
+        )
     run_id = run.run["dag_run_id"]
     steps = sql(
         env,
@@ -578,7 +585,10 @@ def test_ops_records_the_steps_of_the_maintenance(env, run):
 
 def test_the_core_is_compared_with_the_totals_of_the_platforms(env, run):
     if not run.ops_tables:
-        pytest.skip("no run of the transform has made the tables of ops of the maintenance yet")
+        skips.skip(
+            "no-transform-yet",
+            "no run of the transform has made the tables of ops of the maintenance yet",
+        )
     run_id = run.run["dag_run_id"]
     row = sql(
         env,

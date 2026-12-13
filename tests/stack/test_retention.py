@@ -20,6 +20,7 @@ import secrets
 from types import SimpleNamespace
 
 import pytest
+import skips
 from agoranomos_pipelines import maintenance
 from airflow_api import dag_runs, is_paused, run_dag, wait_for_dag, wait_for_run
 from metabase_content import run_job
@@ -337,7 +338,10 @@ def test_a_log_older_than_30_days_goes_and_a_younger_one_stays(maintenance_run):
 
 def test_the_rows_of_ops_older_than_90_days_go_and_younger_ones_stay(env, maintenance_run):
     if not maintenance_run.rows:
-        pytest.skip("ops has no tables of elementary yet: no run of the transform has built them")
+        skips.skip(
+            "no-transform-yet",
+            "ops has no tables of elementary yet: no run of the transform has built them",
+        )
     tag = maintenance_run.tag
     left = {
         table: warehouse_output(

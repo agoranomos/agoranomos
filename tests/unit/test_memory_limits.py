@@ -411,11 +411,11 @@ def test_the_reference_gives_the_defaults_of_env_example():
 # docs/reference/system-requirements.md: with the CeleryExecutor, where it runs no task, 422 MiB
 # before the alerts, and with the LocalExecutor, where it runs the tasks, 976 MiB with Apprise in
 # it already. Apprise counts on top of both, and on top of the highest peak of the worker of the
-# CeleryExecutor, which runs the tasks there: 1,175 MiB in a run of the transform of the demo (CI,
-# 13 November 2026).
+# CeleryExecutor, which runs the tasks there: 1,260 MiB in the stack tests (CI, arm64,
+# 8 December 2026).
 APPRISE_MIB = 20
 PEAKS_BEFORE_THE_ALERTS_MIB = {"celery": 422, "local": 976}
-WORKER_PEAK_MIB = 1175
+WORKER_PEAK_MIB = 1260
 
 
 def formula(peak: int) -> int:
@@ -425,8 +425,8 @@ def formula(peak: int) -> int:
 
 
 def test_the_formula_of_a_limit_is_that_of_the_reference():
-    peaks = (20, 204, 205, 422, 963, 974, 1175)
-    assert [formula(peak) for peak in peaks] == [256, 256, 384, 640, 1280, 1280, 1536]
+    peaks = (20, 204, 205, 422, 550, 963, 974, 1175, 1260)
+    assert [formula(peak) for peak in peaks] == [256, 256, 384, 640, 768, 1280, 1280, 1536, 1664]
 
 
 @pytest.mark.parametrize("executor", sorted(PEAKS_BEFORE_THE_ALERTS_MIB))
