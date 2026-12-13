@@ -21,6 +21,7 @@ import demo_init
 import metabase_init
 import metadata
 import pytest
+import skips
 from metabase_content import item, registry, run_job
 from stack_helpers import REPO_ROOT, compose, http_json, leaked, read_env, secrets
 
@@ -272,7 +273,7 @@ def test_an_override_shows_after_the_next_start_and_its_removal_brings_the_base_
 ):
     path = overrides_file()
     if path.exists():
-        pytest.skip(f"the deployment has an overrides file of its own: {path}")
+        skips.skip("own-data", f"the deployment has an overrides file of its own: {path}")
     [base] = [c for c in marts.effective[MART].columns if c.name == "conversions"]
     try:
         path.write_text(OVERRIDE, encoding="utf-8")

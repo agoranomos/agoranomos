@@ -39,6 +39,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+import skips
 from agoranomos_pipelines import rates
 from agoranomos_pipelines.demo import platforms
 from airflow_api import is_busy, task_instances, trigger, unpause, wait_for_dag, wait_for_run
@@ -1011,7 +1012,10 @@ def stand_in(sql, first_column, table):
     pattern = rf"\(select\s+cast\(null as text\) as {first_column}\b.*?where false\) as rates_daily"
     found, count = re.subn(pattern, f"{table} as rates_daily", sql, flags=re.S)
     if count != 1:
-        pytest.skip(f"the staging model reads a raw table of its bank: {table} stands in for none")
+        skips.skip(
+            "own-data",
+            f"the staging model reads a raw table of its bank: {table} stands in for none",
+        )
     return found
 
 

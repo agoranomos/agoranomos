@@ -2,6 +2,7 @@ import platform
 from pathlib import Path
 
 import pytest
+import skips
 import stack_helpers
 from airflow_api import is_busy, is_paused, pause, unpause, wait_for_dag
 from parts import EVERY_JOB, GROUPS, PARTS, files_of_a_part
@@ -10,9 +11,12 @@ from stack_helpers import (
     NamesOnly,
     Secret,
     SecretHeaders,
+    active_profiles,
     active_variant,
+    ai_level,
     http_json,
     load_env,
+    read_env,
     wait_for,
 )
 
@@ -32,6 +36,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "job of the Stack workflow on main does, or with 0 what the job of a pull request runs "
         "for the combination of this stack",
     )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """While AGORANOMOS_STACK_CONDITIONS is set, as each job of the Stack workflow sets it, fail a
+    skip whose condition it does not list (skips.py), after a check that it lists the conditions
+    that .env shows. Without it, as on a stack of a contributor, a skip is a skip."""
+    names = skips.register(config)
+    path = stack_helpers.REPO_ROOT / ".env"
+    if names is not None and path.exists():
+        shown = skips.of_env(active_profiles(), active_variant(), read_env(path), ai_level())
+        skips.check_env(names, shown)
 
 
 def selected_part(config: pytest.Config) -> int | None:
@@ -168,7 +183,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             items[:] = [i for i in items if id(i) not in left_out]
     if DEMO:
         return
-    skip = pytest.mark.skip(reason="the demo is off: COMPOSE_PROFILES in .env does not list demo")
+    skip = skips.skipif(
+        True, "no-demo", "the demo is off: COMPOSE_PROFILES in .env does not list demo"
+    )
     for item in items:
         if item.get_closest_marker("demo"):
             item.add_marker(skip)

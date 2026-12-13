@@ -3,6 +3,7 @@ import re
 import subprocess
 
 import pytest
+import skips
 from stack_helpers import (
     REPO_ROOT,
     WAREHOUSE_ROLES,
@@ -133,7 +134,9 @@ def skip_unless_it_signs_in(env: dict[str, str], role: str) -> None:
     """Skip a test that signs in as the role, while the role cannot sign in: a test of its own
     checks that it cannot."""
     if not signs_in(env, role):
-        pytest.skip("ai_reader cannot sign in while WAREHOUSE_MCP is off (ADR-0030)")
+        skips.skip(
+            "warehouse-mcp-off", "ai_reader cannot sign in while WAREHOUSE_MCP is off (ADR-0030)"
+        )
 
 
 @pytest.mark.parametrize("role", sorted(WAREHOUSE_ROLES))
