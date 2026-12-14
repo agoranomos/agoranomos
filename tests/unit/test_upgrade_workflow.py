@@ -1,7 +1,9 @@
 """The workflow Upgrade (.github/workflows/upgrade.yml) tests the upgrade from the previous release
 once a week and by hand, and runs stack tests by their paths: a file that a rename leaves out would
 fail only in that weekly run. So every test file that it names exists, and it starts on no pull
-request and no push, as one run takes two stacks, one after the other."""
+request and no push, as one run takes two stacks, one after the other. It upgrades with
+./agoranomos update, as the guides say (#504), and never checks the current code out into the
+checkout of the stack itself."""
 
 import re
 from pathlib import Path
@@ -22,3 +24,9 @@ def test_every_stack_test_that_the_upgrade_runs_exists() -> None:
     named = set(re.findall(r"tests/stack/[a-z_]+\.py", WORKFLOW))
     assert "tests/stack/test_upgrade.py" in named
     assert [path for path in sorted(named) if not (REPO_ROOT / path).is_file()] == []
+
+
+def test_the_upgrade_runs_update_and_checks_out_no_code_beside_it() -> None:
+    assert '-- "${update[@]}" upgrade-current --yes --stop-runs' in WORKFLOW
+    assert 'git checkout --detach "$CURRENT"' not in WORKFLOW
+    assert "-- ./agoranomos up" not in WORKFLOW
