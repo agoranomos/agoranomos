@@ -5,10 +5,11 @@ mark in each database and takes a backup. AGORANOMOS_ROUNDTRIP=live adds to Meta
 warehouse, restores Metabase alone into the running stack, the way back from an upgrade, and
 finds Metabase as the backup has it and the warehouse as it was. AGORANOMOS_ROUNDTRIP=after, once
 ./agoranomos restore has put the backup on empty volumes, finds each mark again and signs in to
-Metabase. AGORANOMOS_ROUNDTRIP_FILE names the file in which the first step leaves the marks and
-the name of the backup for the others. Without these variables the tests skip: a round trip
-replaces databases and removes the volumes of the stack, which no other run of the tests may do.
-The marks are random words, not secrets.
+Metabase, and the collection agoranomos of the package once, the restored one, which the registry
+of the content that the backup holds finds (ADR-0018). AGORANOMOS_ROUNDTRIP_FILE names the file in
+which the first step leaves the marks and the name of the backup for the others. Without these
+variables the tests skip: a round trip replaces databases and removes the volumes of the stack,
+which no other run of the tests may do. The marks are random words, not secrets.
 """
 
 import json
@@ -20,6 +21,7 @@ from pathlib import Path
 import pytest
 import skips
 from airflow_api import api
+from metabase_content import registry
 from services import DEMO
 from stack_helpers import (
     REPO_ROOT,
@@ -96,10 +98,26 @@ FROZEN_DELETE = (
 )
 
 
-def collection_names(metabase_url, session) -> set[str]:
-    status, collections = http_json("GET", f"{metabase_url}/api/collection", headers=session)
+def collections(metabase_url, session) -> list[dict]:
+    status, found = http_json("GET", f"{metabase_url}/api/collection", headers=session)
     assert status == 200
-    return {item["name"] for item in collections}
+    return found
+
+
+def collection_names(metabase_url, session) -> set[str]:
+    return {item["name"] for item in collections(metabase_url, session)}
+
+
+def assert_one_collection_of_the_package(metabase_url, session, saved):
+    # The setup jobs found the restored collection agoranomos by the registry that the restore put
+    # back, and made no second one next to it (ADR-0018).
+    assert registry()["agoranomos"] == saved["registry"]
+    named = [
+        item
+        for item in collections(metabase_url, session)
+        if item["name"] == "agoranomos" and not item.get("archived")
+    ]
+    assert [item["entity_id"] for item in named] == [saved["registry"]["entity_id"]]
 
 
 @skips.skipif(STEP != "before", "opt-in", "only in the first step of the round trip")
@@ -136,8 +154,11 @@ def test_before_the_backup_leave_a_mark_in_each_database(
         else {}
     )
     core = warehouse_output(env, CORE_CATALOG)
+    assert (BACKUPS / backup / "metabase-content.json").is_file()
+    held = registry()["agoranomos"]
     MARKS.write_text(
-        json.dumps({"mark": mark, "backup": backup, "mart": mart, "core": core}), encoding="utf-8"
+        json.dumps({"mark": mark, "backup": backup, "mart": mart, "core": core, "registry": held}),
+        encoding="utf-8",
     )
 
 
@@ -176,6 +197,7 @@ def test_a_restore_of_metabase_into_the_running_stack_goes_back_to_the_backup(
     names = collection_names(metabase_url, again)
     assert f"Round trip {saved['mark']}" in names
     assert f"Round trip {later}" not in names
+    assert_one_collection_of_the_package(metabase_url, again, saved)
     # --only metabase leaves the warehouse as it was, with the row of after the backup.
     rows = warehouse_output(env, "SELECT mark FROM public.agoranomos_roundtrip").split()
     assert sorted(rows) == sorted([saved["mark"], later])
@@ -196,6 +218,8 @@ def test_after_the_restore_each_mark_is_back_and_the_admin_signs_in(
     assert status == 200
     assert variable["value"] == saved["mark"]
     assert f"Round trip {saved['mark']}" in collection_names(metabase_url, session)
+    # The volumes were removed with the stack, the registry with them: the restore put it back.
+    assert_one_collection_of_the_package(metabase_url, session, saved)
 
 
 @skips.skipif(STEP != "after", "opt-in", "only in the second step of the round trip")

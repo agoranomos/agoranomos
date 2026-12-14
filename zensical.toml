@@ -25,6 +25,7 @@ nav = [
     { "Run agoranomos locally" = "how-to/run-locally.md" },
     { "Deploy on a server" = "how-to/deploy-on-a-server.md" },
     { "Back up and restore" = "how-to/back-up-and-restore.md" },
+    { "Roll back a bad load" = "how-to/roll-back-a-load.md" },
     { "See the demo" = "how-to/see-the-demo.md" },
     { "Connect Google Ads" = "how-to/connect-google-ads.md" },
     { "Connect Meta" = "how-to/connect-meta.md" },
