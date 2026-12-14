@@ -886,10 +886,10 @@ services:
       - ${AGORANOMOS_EXTENSIONS_DIR:-./extensions}/metadata:/opt/agoranomos/extensions/metadata:ro
       # The registry of the content of the package (ADR-0018): the entity IDs that Metabase gave
       # the collections, questions and dashboards that the setup jobs created, by the key of each in
-      # the code. Only this job and demo-init mount it. A new named volume takes the owner and mode
-      # of the folder that it is first mounted on: /var/tmp, the folder for temporary files that
-      # last, is open to every user of the Python image (mode 1777 in Debian), so the user 65534 of
-      # the jobs can write the volume.
+      # the code. Only this job and demo-init write it, and the backup service reads it, for the
+      # backups. A new named volume takes the owner and mode of the folder that it is first mounted
+      # on: /var/tmp, the folder for temporary files that last, is open to every user of the Python
+      # image (mode 1777 in Debian), so the user 65534 of the jobs can write the volume.
       - metabase-content:/var/tmp
     depends_on:
       metabase:
@@ -1095,6 +1095,7 @@ services:
       BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-12}
       # The images of the checkout, for the manifest of each backup: ./agoranomos passes them on.
       AGORANOMOS_IMAGES: ${AGORANOMOS_IMAGES:-}
+      CONTENT_REGISTRY: /run/lock/agoranomos-content.json
     volumes:
       - ./postgres:/opt/agoranomos/postgres:ro
       - ${AGORANOMOS_EXTENSIONS_DIR:-./extensions}:/opt/agoranomos/extensions:ro
@@ -1104,6 +1105,14 @@ services:
       # the folder of the image that it is mounted on while it is empty, and /var/tmp is open to
       # every user (mode 1777 in Debian), so the user of AGORANOMOS_UID can write it.
       - backup-status:/var/tmp
+      # The registry of the content of the package in Metabase (ADR-0018), read-only, which each
+      # backup copies (backup.sh). On a new stack this service can mount the volume before
+      # metabase-init does, and a new named volume takes the owner and the mode of the folder that
+      # it is first mounted on while it is empty: /run/lock is open to every user in this image
+      # (mode 1777 in Debian), as /var/tmp is in that of the jobs, so the user 65534 of the jobs
+      # can write the volume whichever service mounts it first. A folder that the image lacks would
+      # give the volume to root, and the jobs could not write it.
+      - metabase-content:/run/lock:ro
     # It writes into /backups and the status only. The image declares a volume for the data of
     # PostgreSQL, which this service does not use: the tmpfs takes its place, as for db-init.
     read_only: true
@@ -1160,7 +1169,7 @@ volumes:
   # The manifest of the dbt project for Cosmos: only metadata-export writes it (ADR-0027).
   dbt-manifest:
   # The registry of the content of the package in Metabase: only metabase-init and demo-init
-  # write it (ADR-0018).
+  # write it, and the backup service reads it (ADR-0018).
   metabase-content:
   # The certificates of the proxy of server mode.
   caddy-data:

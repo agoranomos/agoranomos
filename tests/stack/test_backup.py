@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 
 import pytest
 import skips
+from metabase_content import registry
 from services import OPS
 from stack_helpers import (
     REPO_ROOT,
@@ -48,6 +49,9 @@ FILES = {
     "SHA256SUMS",
     "manifest.json",
 }
+# The copy of the registry of the content of Metabase (ADR-0018), which a backup holds once
+# metabase-init has made the content: the first scheduled backup of a new stack can come before.
+REGISTRY_COPY = "metabase-content.json"
 # A backup folder is named after the start of the backup in UTC.
 NAME = re.compile(r"\d{8}T\d{6}Z")
 # The opt-in of the test that runs a restore.
@@ -92,11 +96,19 @@ def taken() -> str:
 
 def test_a_backup_holds_every_file_and_belongs_to_the_owner_of_the_checkout(taken):
     folder = BACKUPS / taken
-    assert {path.name for path in folder.iterdir()} == FILES
+    assert {path.name for path in folder.iterdir()} == {*FILES, REGISTRY_COPY}
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     for path in folder.iterdir():
         assert stat.S_IMODE(path.stat().st_mode) == 0o600, path.name
         assert path.stat().st_uid == os.getuid(), path.name
+
+
+def test_a_backup_holds_the_registry_of_the_content_of_metabase(taken):
+    # The entity IDs of the content of the package, which a restore puts back, so that the setup
+    # jobs find the restored collection agoranomos and make no second one (ADR-0018).
+    copy = json.loads((BACKUPS / taken / REGISTRY_COPY).read_text(encoding="utf-8"))
+    assert copy["format"] == 1
+    assert copy["items"]["agoranomos"] == registry()["agoranomos"]
 
 
 def test_the_manifest_records_the_images_of_the_checkout(taken):
@@ -181,7 +193,7 @@ def test_the_backup_service_takes_a_scheduled_backup_by_itself():
         time.sleep(5)
     assert taken, "the backup service took no scheduled backup in five minutes after its start"
     folder = BACKUPS / taken[-1]
-    assert {path.name for path in folder.iterdir()} == FILES
+    assert {path.name for path in folder.iterdir()} - {REGISTRY_COPY} == FILES
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     assert folder.stat().st_uid == os.getuid()
     assert latest()["last_scheduled_local"]

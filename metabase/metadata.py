@@ -121,9 +121,9 @@ Waiter = Callable[[Callable[[], Any], str], Any]
 class Column:
     """A column of a mart, with the properties that the code gives its field in Metabase. A
     semantic type of None is declared as none when semantic_type_declared is true, which clears the
-    type that Metabase shows, and is not declared at all otherwise, which leaves it as it is. A
-    column of the type of a foreign key has its target, the key of another mart, as
-    schema.table.column (foreign_keys())."""
+    type that Metabase shows and keeps its analysis from giving one, and is not declared at all
+    otherwise, which leaves it as it is. A column of the type of a foreign key has its target, the
+    key of another mart, as schema.table.column (foreign_keys())."""
 
     name: str
     display_name: str | None
@@ -733,7 +733,15 @@ def changes_of(
     """The body of a PUT and its changes: each property that the code gives a value and that
     Metabase shows otherwise. A property with no value in the code is not sent, so no request
     carries null, but for a semantic type that the code declares as none: that one is sent as null
-    when Metabase shows a type, to clear it."""
+    when Metabase shows a type, to clear it.
+
+    A body that changes anything also carries the semantic type that wanted declares, none
+    included, when Metabase already shows it, with no change of its own: Metabase records each
+    property of a PUT /api/field/:id as set by a user, and its analysis then leaves the type alone
+    (the flag semantic_type_set, which update-field-unless-user-set! in src/metabase/sync/util.clj
+    reads, at the tag v0.64.9.1). Without it, a text column declared with no type that Metabase
+    had not analyzed yet became a category at its next analysis. A body that changes nothing stays
+    empty, so a start that finds nothing to change sends nothing."""
     body, changes = {}, []
     for prop, new in wanted.items():
         old = current.get(prop)
@@ -742,6 +750,8 @@ def changes_of(
             before = earlier.get(prop, set())
             kind = kind_of(prop, old, name, before, current.get("base_type"))
             changes.append(Change(kind, path, prop, old, new))
+    if body and "semantic_type" in wanted:
+        body.setdefault("semantic_type", wanted["semantic_type"])
     return body, changes
 
 

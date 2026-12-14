@@ -750,20 +750,28 @@ def test_a_second_apply_changes_nothing(tmp_path, metabase):
     assert len(metabase.bodies) == writes
 
 
-def test_no_request_carries_null_but_to_clear_a_semantic_type(tmp_path, metabase):
+def test_no_request_carries_null_but_the_semantic_type_of_a_column_declared_as_none(
+    tmp_path, metabase
+):
     # Metabase 0.63.19 ignores a null display name, and 0.64.1 clears the name that a person gave
     # the field and shows the one of its sync, so the job never sends one: a property with no value
     # in the code is left out. The one null is the semantic type of a column that the code declares
-    # as none, sent only when Metabase shows a type.
+    # as none: a change where Metabase shows a type, and otherwise carried along with the other
+    # changes of the field, with no line, so that Metabase records the type as set.
     metabase.field("report_date")["semantic_type"] = "type/CreationDate"
-    md.apply(client(metabase), 2, loaded(tmp_path), md.waiter(120, "see the logs"))
+    lines = md.apply(client(metabase), 2, loaded(tmp_path), md.waiter(120, "see the logs"))
     nulls = []
     for path, body in puts(metabase):
         assert body, path
         assert None not in (v for k, v in body.items() if k != "semantic_type"), path
         if "semantic_type" in body and body["semantic_type"] is None:
             nulls.append(path)
-    assert len(nulls) == 1  # report_date; conversions shows no type, so nothing is sent for it
+    declared_none = {metabase.field(name)["id"] for name in ("report_date", "conversions")}
+    assert sorted(nulls) == sorted(f"/api/field/{field_id}" for field_id in declared_none)
+    assert [line for line in lines if " semantic_type: " in line and line.endswith("-> none")] == [
+        "revert of an edit: marts.ad_stats_campaign_daily.report_date semantic_type: "
+        '"type/CreationDate" -> none'
+    ]
 
 
 def test_the_settings_of_a_field_are_sent_whole(tmp_path, metabase):
@@ -818,6 +826,72 @@ def test_a_semantic_type_that_metabase_reset_is_set_again(tmp_path, metabase):
     assert md.apply(client(metabase), 2, marts, md.waiter(120, "x")) == [
         'first fill: marts.ad_stats_campaign_daily.spend semantic_type: none -> "type/Currency"'
     ]
+
+
+def with_untyped_text() -> dict[str, Any]:
+    """The export with campaign_name, a text, declared with no semantic type, as sql_formula of the
+    mart metric_definitions is."""
+    export = copy.deepcopy(EXPORT)
+    [name] = [c for c in export["models"][0]["columns"] if c["name"] == "campaign_name"]
+    name["meta"]["metabase"]["semantic_type"] = None
+    return export
+
+
+def test_a_text_declared_with_no_type_stays_without_one_after_an_analysis(tmp_path, metabase):
+    # Run 49215681371 of the Stack workflow: the first start applied the metadata before Metabase
+    # had analyzed the fields, so a text declared with no type showed none, and the PUT of its field
+    # left the type out. The hourly analysis then made it a category, and the next start cleared it
+    # with a line. The PUT carries the declared none along with the other changes of the field,
+    # without a line, and Metabase records it as set, so its analysis leaves the field alone.
+    marts = loaded(tmp_path, export=with_untyped_text())
+    lines = md.apply(client(metabase), 2, marts, md.waiter(120, "x"))
+    assert not any("campaign_name semantic_type" in line for line in lines), lines
+    field = metabase.field("campaign_name")
+    [body] = [b for p, b in puts(metabase) if p == f"/api/field/{field['id']}"]
+    assert "semantic_type" in body
+    assert body["semantic_type"] is None
+    metabase.analyze()
+    assert field["semantic_type"] is None
+    writes = len(metabase.bodies)
+    assert md.apply(client(metabase), 2, marts, md.waiter(120, "x")) == []
+    assert len(metabase.bodies) == writes
+
+
+def test_a_declared_type_that_metabase_shows_already_goes_with_the_other_changes_and_no_line(
+    tmp_path, metabase
+):
+    # A type that Metabase gave by itself, as its analysis gives type/Category, is the declared one,
+    # so it is no change and no line, and the dry run does not count it; the PUT of the field still
+    # carries it, so that Metabase records it as set.
+    metabase.field("campaign_id")["semantic_type"] = "type/Category"
+    marts = loaded(tmp_path)
+    plan = md.make_plan(marts, md.metadata_of(client(metabase), 2))
+    field = metabase.field("campaign_id")
+    [request] = [r for r in plan.requests if r.path == f"/api/field/{field['id']}"]
+    assert request.body["semantic_type"] == "type/Category"
+    assert "semantic_type" not in {change.prop for change in request.changes}
+    lines = md.apply(client(metabase), 2, marts, md.waiter(120, "x"))
+    assert not any("campaign_id semantic_type" in line for line in lines), lines
+    assert field["id"] in metabase.types_set
+
+
+def test_a_field_with_nothing_to_change_gets_no_request_for_its_type(tmp_path, metabase):
+    # The type goes only with another change: a start that finds nothing to change sends nothing,
+    # also for a field whose type Metabase has not recorded as set, such as one that an earlier
+    # release applied without it.
+    marts = loaded(tmp_path, export=with_untyped_text())
+    md.apply(client(metabase), 2, marts, md.waiter(120, "x"))
+    metabase.types_set.clear()
+    writes = len(metabase.bodies)
+    assert md.apply(client(metabase), 2, marts, md.waiter(120, "x")) == []
+    assert len(metabase.bodies) == writes
+    # Its analysis then types the field, and the next start clears the type with a line, as before.
+    metabase.analyze()
+    assert md.apply(client(metabase), 2, marts, md.waiter(120, "x")) == [
+        'first fill: marts.ad_stats_campaign_daily.campaign_name semantic_type: "type/Category" '
+        "-> none"
+    ]
+    assert metabase.field("campaign_name")["id"] in metabase.types_set
 
 
 def test_a_semantic_type_that_the_code_declares_none_is_cleared(tmp_path, metabase):
@@ -970,6 +1044,10 @@ def test_a_foreign_key_waits_for_a_target_that_metabase_does_not_show(tmp_path, 
     lines = md.apply(client(metabase), 2, marts, md.waiter(120, "x"))
     assert metabase.field("platform")["semantic_type"] is None
     assert metabase.field("platform")["fk_target_field_id"] is None
+    # Its PUT, for its other properties, carries no type either.
+    path = f"/api/field/{metabase.field('platform')['id']}"
+    [body] = [b for p, b in puts(metabase) if p == path]
+    assert "semantic_type" not in body
     assert (
         "marts.ad_stats_campaign_daily.platform: its foreign key waits for "
         "marts.ad_platforms.platform, which Metabase does not show yet: a start after the dbt run "
@@ -1152,8 +1230,10 @@ def test_the_plan_leaves_other_tables_inactive_ones_and_nested_fields_alone(tmp_
     assert [request.path for request in plan.requests] == ["/api/field/91"]
     assert plan.requests[0].body == {
         "description": "The spend of a row.",
+        "semantic_type": "type/Currency",  # shown already: no change, sent to be recorded as set
         "settings": {"currency": "USD"},
     }
+    assert [change.prop for change in plan.changes] == ["description", "currency"]
     assert len(plan.notes) == len(MART_COLUMNS) - 1  # the others: Metabase does not show them
 
 

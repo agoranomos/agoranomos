@@ -23,7 +23,7 @@ import metadata
 import pytest
 import skips
 from metabase_content import item, registry, run_job
-from stack_helpers import REPO_ROOT, compose, http_json, leaked, read_env, secrets
+from stack_helpers import REPO_ROOT, compose, http_json, leaked, psql, read_env, secrets
 
 # The tests of the metadata that Metabase shows and of the questions of the demo: with the demo the
 # first start runs the transform and demo-init, so Metabase shows the marts and the content.
@@ -195,6 +195,39 @@ def test_the_dry_run_finds_nothing_to_change_after_a_start(env):
     assert result.returncode == 0, f"metadata diff exited with {result.returncode}"
     last = result.stdout.splitlines()[-1]
     assert last == "Metabase shows the metadata of the code: nothing to change"
+
+
+# Whether Metabase records the semantic type of the field of marts.metric_definitions.sql_formula
+# as set, and the type that it shows: the flag semantic_type_set of metabase_field_user_settings,
+# which its analysis reads (update-field-unless-user-set! in src/metabase/sync/util.clj, at the tag
+# v0.64.9.1), and none for no row, as for a field that no PUT set.
+SQL_FORMULA_TYPE = """
+SELECT coalesce(s.semantic_type_set, false), coalesce(f.semantic_type, 'none')
+FROM metabase_field AS f
+JOIN metabase_table AS t ON t.id = f.table_id
+JOIN metabase_database AS d ON d.id = t.db_id
+LEFT JOIN metabase_field_user_settings AS s ON s.field_id = f.id
+WHERE d.name = 'agoranomos warehouse' AND t.active AND t.schema = 'marts'
+  AND t.name = 'metric_definitions' AND f.name = 'sql_formula' AND f.parent_id IS NULL
+"""
+
+
+def test_a_text_declared_with_no_type_is_recorded_as_set_after_a_start(env, marts):
+    # sql_formula is a text that the code declares with no semantic type. Metabase's analysis makes
+    # such a field a category unless a PUT set its type: the first start sends the declared none
+    # with the other properties of the field, its display name among them, so that the analysis,
+    # whose hour Metabase draws, leaves it alone, and no later start has a type to clear (run
+    # 49215681371 of the Stack workflow). The application database records it, with or without the
+    # demo, as marts-init builds the view on every start.
+    columns = marts.effective[("marts", "metric_definitions")].columns
+    [column] = [c for c in columns if c.name == "sql_formula"]
+    assert (column.semantic_type, column.semantic_type_declared) == (None, True)
+    assert column.display_name != metadata.humanize(column.name)  # so the first start sends a PUT
+    result = psql(
+        "platform-db", "metabase", env["METABASE_DB_PASSWORD"], "metabase", SQL_FORMULA_TYPE
+    )
+    assert result.returncode == 0, f"psql exited with {result.returncode}"
+    assert result.stdout.strip() == "t|none", result.stdout
 
 
 @needs_the_demo
