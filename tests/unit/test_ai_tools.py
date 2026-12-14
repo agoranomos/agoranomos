@@ -3,7 +3,7 @@ they may read, how a call reaches their SQL, and that stats_by computes each met
 of marts.metric_definitions, which dbt makes from the same YAML. The stack tests run the tools
 (tests/stack/test_ai_servers.py); these read the files, without Docker.
 
-Toolbox 1.19.0 resolves the template parameters of a postgres-sql tool with Go's text/template
+Toolbox 1.20.0 resolves the template parameters of a postgres-sql tool with Go's text/template
 before it prepares the statement, after it checked each value against allowedValues, an entry of
 which is a regular expression that has to match the whole value. render() below evaluates the one
 subset of that template language that ai/tools.yaml may use, comparisons of a parameter with a
@@ -174,7 +174,7 @@ def test_the_tools_of_the_warehouse_read_through_its_one_source():
 
 
 def test_every_tool_of_a_fixed_statement_says_that_it_only_reads():
-    # ADR-0043: readOnlyHint. Toolbox 1.19.0 gives a postgres-sql tool without annotations
+    # ADR-0043: readOnlyHint. Toolbox 1.20.0 gives a postgres-sql tool without annotations
     # readOnlyHint false and destructiveHint true. execute_sql keeps that default: it runs any
     # statement, and only the role of the source keeps it from writing.
     for name, tool in TOOLS.items():
