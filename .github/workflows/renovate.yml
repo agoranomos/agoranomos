@@ -59,7 +59,7 @@ jobs:
         uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
         with:
           token: ${{ steps.app-token.outputs.token }}
-          renovate-version: 45.20.1
+          renovate-version: 45.35.0
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           # The Signed-off-by trailer of :gitSignOff uses this author.
