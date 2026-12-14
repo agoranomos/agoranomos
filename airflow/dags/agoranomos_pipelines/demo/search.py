@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
+from typing import Any
 
 from agoranomos_pipelines import intraday
 from agoranomos_pipelines.demo import world
@@ -85,7 +86,7 @@ def ad_group_part(group: world.AdGroup) -> dict[str, object]:
     return {**ad_group_ref(group), "name": group.name}
 
 
-def ad_part(group: world.AdGroup, ad: world.Ad) -> dict[str, object]:
+def ad_part(group: world.AdGroup, ad: world.Ad) -> dict[str, Any]:
     """The ad_group_ad of an ad, with its ad: a type of ad that has no name has no field name, as
     the REST interface leaves out a field without a value."""
     named = {} if ad.name is None else {"name": ad.name}
@@ -218,7 +219,7 @@ def levels(now, first, skip, level: str) -> Iterator[tuple[world.Account, date, 
     name_day = as_of(now)
     for account, campaign, day, final, days_old in world.observed(PLATFORM, now, first, skip):
         numbers, converting = measured(account.account_id, final, days_old)
-        named = {"customer": {"id": account.account_id}}
+        named: dict[str, dict[str, object]] = {"customer": {"id": account.account_id}}
         if level == "campaign":
             yield account, day, ({**named, "campaign": campaign_part(campaign, name_day)}, numbers)
             continue

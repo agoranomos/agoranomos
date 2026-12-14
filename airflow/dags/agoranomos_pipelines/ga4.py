@@ -397,7 +397,8 @@ class Report(Answer):
                 if self.take(",}") == "}":
                     break
         while True:
-            self.at = SPACE.match(self.text, self.at).end()
+            # SPACE matches the empty string too, so match never gives None here.
+            self.at = SPACE.match(self.text, self.at).end()  # type: ignore[union-attr]
             if self.at < len(self.text):
                 raise BrokenAnswer("the answer goes on after its object")
             piece = next(self.pieces, None)
@@ -457,30 +458,30 @@ class Api:
                 text = response.text[:2000]
             finally:
                 response.close()
-            error = f"GA4 property {property_id}: {status} {text}"
+            message = f"GA4 property {property_id}: {status} {text}"
             if status in SERVER_ERRORS:
                 asked.server_errors += 1
                 if asked.server_errors > SERVER_ERRORS_PER_PROPERTY:
-                    raise Ga4Error(f"{error} (server error {asked.server_errors} of this load)")
+                    raise Ga4Error(f"{message} (server error {asked.server_errors} of this load)")
                 if retries >= RETRIES:
-                    raise Ga4Error(f"{error} (after {RETRIES} retries)")
+                    raise Ga4Error(f"{message} (after {RETRIES} retries)")
                 retries += 1
                 wait = BACKOFF * 2 ** (retries - 1)
                 log.warning(
-                    "%s; asking again in %d s, retry %d of %d", error, wait, retries, RETRIES
+                    "%s; asking again in %d s, retry %d of %d", message, wait, retries, RETRIES
                 )
                 sleep(wait)
                 continue
             if status == 429:
                 if daily_spent(asked.quota):
-                    raise Ga4Error(f"{error} (no token of the day is left)")
+                    raise Ga4Error(f"{message} (no token of the day is left)")
                 if self.waited + QUOTA_WAIT > QUOTA_PATIENCE:
-                    raise Ga4Error(f"{error} (after {self.waited // 60} minutes of waiting)")
-                log.warning("%s; waiting %d s for the hourly quota", error, QUOTA_WAIT)
+                    raise Ga4Error(f"{message} (after {self.waited // 60} minutes of waiting)")
+                log.warning("%s; waiting %d s for the hourly quota", message, QUOTA_WAIT)
                 sleep(QUOTA_WAIT)
                 self.waited += QUOTA_WAIT
                 continue
-            raise Ga4Error(error)
+            raise Ga4Error(message)
 
     def details(self, property_id: str, asked: Asked) -> dict:
         """properties.get of a property: its name, display name, time zone and currency."""
@@ -832,8 +833,8 @@ def load(
         resources.append(dlt.resource(record, name=LOADS, **own(JOURNAL_HINTS)))
         run(pipeline, resources)
         counts = row_counts(pipeline)
-    for table, rows in sorted(counts.items()):
-        log.info("Loaded %d rows into %s.%s, as of %s", rows, DATASET, table, now.isoformat())
+    for table, count in sorted(counts.items()):
+        log.info("Loaded %d rows into %s.%s, as of %s", count, DATASET, table, now.isoformat())
     log.info("%d requests to the GA4 APIs for %d properties", api.requests, len(wanted))
     if failed:
         raise PropertiesFailed(failure_line(failed, len(read)), len(read))

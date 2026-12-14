@@ -84,7 +84,7 @@ TEMPORAL_UNIT = "temporal-unit"
 # A card of text on a dashboard: a card with no question, which Metabase 0.64.1 keeps as this
 # virtual card in the settings of display, with the text beside it (checked on the stand, October
 # 2026).
-TEXT_CARD = {
+TEXT_CARD: dict[str, Any] = {
     "name": None,
     "display": "text",
     "visualization_settings": {},
@@ -414,7 +414,8 @@ def ensure_collection(
         held = everything_in(metabase, created["id"])
         if held:
             metabase.call("PUT", f"/api/collection/{created['id']}", {"archived": True})
-            word = ITEM_WORDS.get(held[0].get("model"), str(held[0].get("model")))
+            model = str(held[0].get("model"))
+            word = ITEM_WORDS.get(model, model)
             raise ContentError(
                 f"the new collection {key} got a {word} {held[0]['id']} before its lock, which the "
                 "package does not ship: both are in the trash now, and the next start makes the "
@@ -828,7 +829,7 @@ def dashcard_shape(dashcard: Mapping[str, Any]) -> str:
 def filter_shape(dashboard_filter: DashboardFilter) -> dict[str, Any]:
     """A filter of a dashboard as Metabase 0.64.1 keeps it in the parameters of the dashboard, and
     gives it back as the jobs wrote it (checked on the stand, October 2026)."""
-    shape = {
+    shape: dict[str, Any] = {
         "id": dashboard_filter.slug,
         "name": dashboard_filter.name,
         "slug": dashboard_filter.slug,
@@ -971,14 +972,14 @@ def ensure_dashboard(
         # caveats and points_of_interest are texts of a dashboard that its readers, AI clients
         # among them, get; the package leaves them empty, and a null in a PUT changes nothing
         # (DashUpdates, dashboards_rest/api.clj at the tag v0.64.1).
-        wanted = {
+        fields = {
             "name": dashboard.name,
             "description": dashboard.description,
             "caveats": "",
             "points_of_interest": "",
             "collection_id": collection_id,
         }
-        body = placed("dashboard", key, found, wanted, log)
+        body = placed("dashboard", key, found, fields, log)
         if body.get("archived") is False:
             # Metabase 0.64.1 changes no card of a dashboard in the trash, also in the request that
             # takes it out of the trash: so it comes out first.
@@ -1063,6 +1064,8 @@ def retire_missing(metabase: Client, registry: Registry, package: Package, log: 
         if key.split("/", 1)[1] in shipped:
             continue
         entry = registry.get(key)
+        if entry is None:  # keys_of gives only the keys that the registry holds
+            continue
         model = entry["model"]
         found = find(metabase, model, entry["entity_id"])
         if found is not None and not found.get("archived"):

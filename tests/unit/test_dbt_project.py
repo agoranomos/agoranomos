@@ -6,6 +6,7 @@ import json
 import re
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 DBT = Path(__file__).resolve().parents[2] / "dbt"
 SEEDS = DBT / "seeds"
@@ -457,8 +458,8 @@ METABASE_KINDS = {
 
 def test_metabase_gives_no_column_of_a_mart_another_type_by_its_name():
     # A column whose name Metabase types gets that type in the code, or a name that it does not
-    # type: otherwise every analysis in Metabase changes the type, and every start changes it back,
-    # as fx_rates_daily.rate, a decimal ending in rate, became a percentage.
+    # type, as otherwise every analysis in Metabase changes the type, and every start changes it
+    # back, as fx_rates_daily.rate, a decimal ending in rate, became a percentage.
     text = (DBT / "models" / "marts" / "_marts__models.yml").read_text(encoding="utf-8")
     checked = 0
     for mart, block in blocks(text, 2).items():
@@ -1068,7 +1069,7 @@ def meta_insights(level: str) -> list[str]:
 # The staging models of the platforms of the demo (ADR-0025), by platform: each is one call of the
 # macro of the shape of its API, over these raw tables of the platform, in this order, with the
 # level of a report of statistics or conversions where it is not that of campaigns (ADR-0034).
-SHAPED = {
+SHAPED: dict[str, dict[str, Any]] = {
     "demo_search": {
         "campaign_stats": ("google_ads_stats", ["campaign_stats"]),
         "campaign_conversions": ("google_ads_conversions", ["campaign_conversions"]),
@@ -1726,7 +1727,7 @@ INTERMEDIATE = DBT / "models" / "intermediate"
 # The critical tests of each intermediate model, every one an error: its key, which
 # unique_combination checks, or unique for a key of one column; the columns that not_null checks;
 # the relationships of a column to a column of another model.
-INTERMEDIATE_TESTS = {
+INTERMEDIATE_TESTS: dict[str, tuple[list[str], list[str], dict[str, Any]]] = {
     "int_clients__resolved": (["client_id"], ["client_id", "client_name"], {}),
     "int_conversion_actions__resolved": (
         ["platform", "conversion_action_id"],
@@ -1814,7 +1815,7 @@ AD_PLATFORMS = (
 # The sources of web analytics of the model, whose staging the fact of sessions of the core reads.
 WEB_PLATFORMS = ("demo_web", "ga4")
 # The tests of the sums of G2: what each compares, the fact of the core, and the staging models.
-G2_SUMS = [
+G2_SUMS: list[tuple[str, str, Any]] = [
     *(
         (f"statistics_of_{level}s", f"ad_stats_{level}_daily", f"{level}_stats")
         for level in ("campaign", "ad_group", "ad")
@@ -2252,7 +2253,7 @@ def meta_ads_columns() -> dict[str, set[str]]:
     meta_ads.columns hints them: no column for the lists of actions, which become child tables.
     dlt is not in the development environment, so the fields come from the text of the source."""
     source = ast.parse((DAGS_PIPELINES / "meta_ads.py").read_text(encoding="utf-8"))
-    constants = {
+    constants: dict[str, Any] = {
         node.targets[0].id: node.value
         for node in source.body
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
@@ -2487,7 +2488,7 @@ def tiktok_ads_columns() -> dict[str, set[str]]:
     dimension of its level and the day as dimensions__, and its metrics as metrics__. dlt is not in
     the development environment, so the fields come from the text of the source."""
     source = ast.parse((DAGS_PIPELINES / "tiktok_ads.py").read_text(encoding="utf-8"))
-    constants = {
+    constants: dict[str, Any] = {
         node.targets[0].id: node.value
         for node in source.body
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
@@ -3578,7 +3579,7 @@ def hooks() -> list[str]:
 # checked (ADR-0036), by kind: those that a column NOT NULL of a fact takes, and those that a
 # column of zero or more takes, which G1 checks too, so that one account cannot fail the write of a
 # fact for all.
-STATS_TAKEN = (
+STATS_TAKEN: tuple[list[str], list[str]] = (
     [],
     [
         "platform_conversions",
