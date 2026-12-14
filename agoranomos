@@ -1786,6 +1786,167 @@ cmd_down() {
   say "The stack is stopped. Its data stays in the Docker volumes."
 }
 
+# The services that update stops before it moves the checkout (#504): those that run all the time
+# and mount files of the checkout or of the extensions folder, which a running service of the old
+# release would otherwise read with its old image, against a core without the new migrations. The
+# services of Airflow, the worker of the CeleryExecutor among them, mount the DAGs, the dbt project
+# and the extensions, the container ai the files of ai/, and backup postgres/backup.sh and the
+# extensions. The databases, the broker, Metabase and the proxy mount none, and keep running, so
+# the dashboards stay up; the one-shot jobs run within up only. tests/unit/test_agoranomos_update.py
+# compares the list with the Compose files.
+UPDATE_SERVICES="airflow-apiserver airflow-scheduler airflow-dag-processor airflow-triggerer
+airflow-worker ai backup"
+# The exit codes of update. It stops with 1 on an error, as the other commands do, and its last
+# line says what it changed; with UPDATE_PAUSED when init changed .env and update left the start of
+# the new release to up, so that a script does not take the stopped services for an update that
+# ended. Once update runs up, the exit code of up is its own.
+UPDATE_PAUSED=10
+
+# The DAG runs that the stop of the scheduler would cut, in the database of Airflow 3.4.0, as of
+# December 2026 (the tables dag_run and dag of airflow-core, whose states are those of
+# DagRunState): those that run, and those that wait in the queue of a DAG that is not paused,
+# which the scheduler would start in a moment. A queued run of a paused DAG waits for its unpause,
+# and does not count. The IDs, which a person can give a run, lose their control characters.
+update_runs_sql() {
+  cat << 'SQL'
+SELECT regexp_replace(r.dag_id, '[[:cntrl:]]', '?', 'g'),
+  regexp_replace(r.run_id, '[[:cntrl:]]', '?', 'g'), r.state
+FROM dag_run AS r LEFT JOIN dag AS d ON d.dag_id = r.dag_id
+WHERE r.state = 'running' OR (r.state = 'queued' AND NOT coalesce(d.is_paused, false))
+ORDER BY r.dag_id, r.run_id;
+SQL
+}
+
+# The trap of INT, TERM and HUP once update has stopped services: say where it left the stack.
+update_interrupted() {
+  trap - INT TERM HUP
+  error_line "update was interrupted after it stopped$update_stop, and the databases and Metabase run: git status shows where the checkout is. ./agoranomos update ${update_ref:+$update_ref }again finishes the update, or ./agoranomos up starts the stack with the checkout as it is"
+  exit "$1"
+}
+
+# Update the checkout to a release, or a branch to its remote branch, and start it (#504). Every
+# check comes before the first change: the checkout without changes to tracked files, the tag, a
+# move forward, a checkout that git can make, and no DAG run that the stop would cut. Then it stops
+# the services of UPDATE_SERVICES, moves the checkout, and runs the init and the up of the new
+# release, as new processes, since this shell still runs the script of the old one.
+cmd_update() {
+  update_ref="" update_force="" update_stop_runs=0 update_yes=0 update_stop="" update_moved=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --force) update_force=--force ;;
+      --stop-runs) update_stop_runs=1 ;;
+      --yes) update_yes=1 ;;
+      -*) die "unknown option of update: $1 (update takes a release tag, --force, --stop-runs and --yes)" ;;
+      *)
+        [ -z "$update_ref" ] || die "update takes one release tag: ./agoranomos update <tag>"
+        update_ref=$1
+        ;;
+    esac
+    shift
+  done
+  [ -f "$ENV_FILE" ] ||
+    die "there is no .env, so this checkout runs no stack: for a first start, check out the release with git and run ./agoranomos up"
+  command -v git > /dev/null 2>&1 ||
+    die "update needs git: install it, or update by hand as docs/how-to/run-locally.md says"
+  # The root of the clone, and not a folder in another one, by the physical paths: git names the
+  # folder without its links.
+  update_top=$(git -C "$ROOT" rev-parse --show-toplevel 2> /dev/null) || update_top=""
+  if [ -z "$update_top" ] || [ "$(cd "$update_top" && pwd -P)" != "$(cd "$ROOT" && pwd -P)" ]; then
+    die "$ROOT is not the root of a git clone, so update cannot check out a release: clone the repository with git, as docs/how-to/run-locally.md says"
+  fi
+  git -C "$ROOT" update-index -q --refresh > /dev/null 2>&1 || true
+  update_changes=$(git -C "$ROOT" status --porcelain --untracked-files=no) ||
+    die "git status failed, as the lines above say, so update stopped before it changed anything"
+  [ -z "$update_changes" ] ||
+    die "the checkout has changes to tracked files, which git status lists, and another release would carry them along or stop on them: undo them with git restore, or set them aside with git stash, and run ./agoranomos update again"
+  say "Fetching the releases with git fetch --tags..."
+  git -C "$ROOT" fetch --quiet --tags < /dev/null ||
+    warn "git fetch --tags failed, as the lines above say: update goes on with the tags and branches that the checkout has"
+  update_from=$(git -C "$ROOT" rev-parse --verify --quiet 'HEAD^{commit}') ||
+    die "the checkout has no commit to update from: git status says why"
+  update_newest=$(git -C "$ROOT" tag --list 'v*' --sort=-v:refname | head -n 1)
+  if [ -n "$update_ref" ]; then
+    update_to=$(git -C "$ROOT" rev-parse --verify --quiet "refs/tags/$update_ref^{commit}") ||
+      die "$update_ref is no tag of this checkout, also after git fetch --tags: git tag --sort=-v:refname | head -n 5 lists the newest releases"
+    update_name=$update_ref
+    git -C "$ROOT" merge-base --is-ancestor "$update_from" "$update_to" ||
+      die "$update_ref is not ahead of the checkout, and update only goes forward: an earlier release stops on the migrations of the core that a later one applied. To go back from an upgrade, restore the backup that you took before it, as docs/how-to/back-up-and-restore.md#go-back-from-an-upgrade says"
+  else
+    update_branch=$(git -C "$ROOT" symbolic-ref --quiet --short HEAD) ||
+      die "the checkout is at a release or a commit, not on a branch: name the release to update to, such as ./agoranomos update ${update_newest:-<tag>}"
+    update_to=$(git -C "$ROOT" rev-parse --verify --quiet "$update_branch@{upstream}^{commit}") ||
+      die "the branch $update_branch follows no remote branch, so update does not know where to take it: name a release, such as ./agoranomos update ${update_newest:-<tag>}"
+    update_name=$(git -C "$ROOT" rev-parse --abbrev-ref "$update_branch@{upstream}")
+    git -C "$ROOT" merge-base --is-ancestor "$update_from" "$update_to" ||
+      die "the branch $update_branch has commits that $update_name lacks, so update cannot move it forward: bring the two together with git, or name a release, such as ./agoranomos update ${update_newest:-<tag>}"
+  fi
+  # What git checkout would stop on, with the checkout clean: an untracked file in the place of a
+  # file of the new release. read-tree -n makes the same move as the checkout, and writes nothing.
+  if [ "$update_from" != "$update_to" ]; then
+    git -C "$ROOT" read-tree -m -u -n "$update_from" "$update_to" ||
+      die "git could not move the checkout to $update_name, as the line above says, so update stopped before it changed anything: move the files that it names out of the checkout, and run ./agoranomos update again"
+  fi
+  update_active=$(compose config --services) ||
+    die "docker compose config failed, so update stopped before it changed anything; the error above names the cause"
+  update_active=" $(printf '%s' "$update_active" | tr '\n' ' ') "
+  for service in $UPDATE_SERVICES; do
+    case "$update_active" in *" $service "*) update_stop="$update_stop $service" ;; esac
+  done
+  # The scheduler runs the tasks of the LocalExecutor itself, and the worker of the CeleryExecutor
+  # stops those that still run a minute after its stop. A stack whose platform-db does not run runs
+  # no DAG either. A run that a schedule starts between this look and the stop stops with them.
+  if running_service platform-db; then
+    update_runs=$(update_runs_sql |
+      compose exec -T platform-db psql --username=postgres --dbname=airflow --no-psqlrc --quiet \
+        --tuples-only --no-align --field-separator="$FIELD_SEPARATOR" --set=ON_ERROR_STOP=1) ||
+      die "could not read from the database of Airflow whether DAG runs are running, so update stopped before it changed anything: the error above says why"
+    if [ -n "$update_runs" ]; then
+      update_count=$(printf '%s\n' "$update_runs" | wc -l | tr -d ' ')
+      update_list=$(printf '%s\n' "$update_runs" | head -n 5 |
+        awk -F "$FIELD_SEPARATOR" '{ printf "%s%s %s (%s)", (NR > 1 ? ", " : ""), $1, $2, $3 }')
+      [ "$update_count" -le 5 ] || update_list="$update_list and $((update_count - 5)) more"
+      if [ "$update_count" -eq 1 ]; then update_runs_are="1 DAG run is"; else update_runs_are="$update_count DAG runs are"; fi
+      [ "$update_stop_runs" -eq 1 ] ||
+        die "$update_runs_are running or queued in Airflow: $update_list. The stop of the services of Airflow would stop their tasks, so update stopped before it changed anything: run it again once they have ended, or with --stop-runs to stop them"
+      warn "$update_runs_are running or queued in Airflow, and --stop-runs stops the tasks that run with the services of Airflow, which can fail a run: $update_list"
+    fi
+  fi
+  if [ -n "$update_stop" ]; then
+    say "Stopping the services that run the files of the checkout:$update_stop. The databases and Metabase keep running."
+    trap 'update_interrupted 130' INT
+    trap 'update_interrupted 143' TERM
+    trap 'update_interrupted 129' HUP
+    # shellcheck disable=SC2086 # one argument for each service
+    compose stop $update_stop < /dev/null ||
+      die "docker compose could not stop$update_stop, so update did not move the checkout; the error above names the cause. ./agoranomos up starts again what stopped"
+  fi
+  if [ "$update_from" = "$update_to" ]; then
+    say "The checkout is at $update_name already."
+  else
+    if [ -n "$update_ref" ]; then
+      git -C "$ROOT" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$update_ref" < /dev/null || update_moved=1
+    else
+      git -C "$ROOT" merge --ff-only --quiet "$update_to" < /dev/null || update_moved=1
+    fi
+    [ "$update_moved" -eq 0 ] ||
+      die "git could not move the checkout to $update_name, as the lines above say, and the services$update_stop are stopped: fix the cause and run ./agoranomos update ${update_ref:+$update_ref }again, or ./agoranomos up to start them with the checkout as it is"
+    say "The checkout is at $update_name, $(git -C "$ROOT" rev-parse --short HEAD)."
+  fi
+  # The init and the up of the new release. A change of .env, a setting or a secret that init added,
+  # leaves the start to the person, who looks at it first, unless --yes.
+  update_env=$(cksum < "$ENV_FILE")
+  "$ROOT/agoranomos" init < /dev/null ||
+    die "the init of $update_name failed, as the lines above say, and the services$update_stop are stopped: fix the cause and run ./agoranomos up"
+  if [ "$update_yes" -eq 0 ] && [ "$(cksum < "$ENV_FILE")" != "$update_env" ]; then
+    trap - INT TERM HUP
+    say "init changed .env, as the lines above say. Look at the settings that it added before the new release starts: docs/how-to/run-locally.md#update-to-a-new-release says what to look for. The services$update_stop stay stopped, and the databases and Metabase run. Then run ./agoranomos up${update_force:+ $update_force}, which starts the new release."
+    exit "$UPDATE_PAUSED"
+  fi
+  trap - INT TERM HUP
+  # shellcheck disable=SC2086 # no argument without --force
+  exec "$ROOT/agoranomos" up $update_force
+}
+
 # The Status column ends in the health of a service, as in Up 5 minutes (healthy). A column of its
 # own for {{.Health}} is not possible: as of Compose 5.5.1 (October 2026), a table has no header
 # for it and prints <no value>.
@@ -3064,6 +3225,7 @@ Commands:
   preflight     Check that this machine can run the stack (--force: warn about low resources instead of stopping)
   up            Run init and preflight, take a backup when migrations of the core wait, start the stack and wait until it is healthy (--force as for preflight)
   down          Stop the stack; the data stays in its Docker volumes
+  update        update [<tag>]: stop the services of Airflow, check out a release (or pull the branch), run init and up (--force, --stop-runs, --yes)
   status        Show the state and health of every service, and the last backups
   backup        Take a backup of the databases now, into the backups folder
   restore       restore <backup>: put the databases back as a backup has them (--only, --yes, --force)
@@ -3090,6 +3252,7 @@ main() {
     preflight) cmd_preflight "$@" ;;
     up) cmd_up "$@" ;;
     down) cmd_down "$@" ;;
+    update) cmd_update "$@" ;;
     status) cmd_status "$@" ;;
     backup) cmd_backup "$@" ;;
     restore) cmd_restore "$@" ;;
