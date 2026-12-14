@@ -316,7 +316,7 @@ def answers() -> dict:
                 },
             }
 
-    tables = {
+    tables: dict[str, list[dict]] = {
         "customer_stats": [],
         "campaign_stats": [],
         "campaign_conversions": [],
