@@ -1,5 +1,6 @@
 """The hooks mypy of .pre-commit-config.yaml (ADR-0012): three runs of the settings of mypy in
-pyproject.toml, in an environment of their own with the mypy and the pytest that the project pins."""
+pyproject.toml, in an environment of their own with the mypy and the pytest that the project
+pins."""
 
 import tomllib
 from pathlib import Path
