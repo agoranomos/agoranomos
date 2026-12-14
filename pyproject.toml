@@ -15,7 +15,7 @@ dev = [
     "pytest==9.2.0",
     "pytest-xdist==3.8.0",
     "pyyaml==6.0.4",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "zensical==0.1.6",
 ]
 
