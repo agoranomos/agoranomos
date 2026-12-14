@@ -99,7 +99,7 @@ class Session:
         return bool(result.get("isError")), text
 
     def rows(self, tool: str, arguments: dict[str, Any]) -> list[dict[str, Any]]:
-        """The rows that a tool of Toolbox returns: Toolbox 1.19.0 sends each row as an item of
+        """The rows that a tool of Toolbox returns: Toolbox 1.20.0 sends each row as an item of
         the content of its answer, a JSON object."""
         result = self.request("tools/call", {"name": tool, "arguments": arguments})
         texts = [c.get("text", "") for c in result.get("content", [])]
@@ -144,7 +144,7 @@ def test_the_warehouse_server_offers_the_tools_of_the_repository(warehouse_serve
 
 
 def test_the_tools_of_a_fixed_statement_say_that_they_only_read(warehouse_server):
-    # ADR-0043: readOnlyHint. Toolbox 1.19.0 lists the annotations of ai/tools.yaml; execute_sql
+    # ADR-0043: readOnlyHint. Toolbox 1.20.0 lists the annotations of ai/tools.yaml; execute_sql
     # keeps its default, as only the role keeps it from writing.
     listed = warehouse_server.listed()
     for name in READ_ONLY_TOOLS:
