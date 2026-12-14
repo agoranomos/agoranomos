@@ -301,7 +301,7 @@ services:
     logging: *logging
 
   # Migrates the metadata database, creates the admin user, keeps the user of the MCP server of Airflow,
-  # sets the pools, pauses the transform of the releases before v0.7.0 and deletes the rows older than 90 days, on every start. The entrypoint of the image migrates the database (_AIRFLOW_DB_MIGRATE) and then runs the
+  # sets the pools and deletes the rows older than 90 days, on every start. The entrypoint of the image migrates the database (_AIRFLOW_DB_MIGRATE) and then runs the
   # command. The command creates the admin with the Airflow CLI, called inside this Python process: the
   # entrypoint's own way, _AIRFLOW_WWW_USER_CREATE, runs airflow users create --password <the password>,
   # which puts the password on the command line of a process. Here the arguments exist only in sys.argv,
@@ -429,49 +429,6 @@ services:
                 if not security.del_register_user(ai_user):
                     raise SystemExit("could not delete the Airflow user ai")
                 print('Deleted the Airflow user "ai": the MCP server of Airflow is off')
-        # The transform was the DAG agoranomos_demo_transform until v0.7.0, which names it
-        # agoranomos_transform. Airflow keeps the earlier DAG with its runs, for their history, and
-        # marks it stale once the DAG processor finds its file gone; it schedules no stale DAG. It is
-        # paused here, before the scheduler starts, so that no run of it starts on the events that
-        # wait for it in the moments before the DAG processor marks it stale; the next load starts
-        # agoranomos_transform, whose pin takes every load that no run accepted. A run of it that the
-        # update cut off, as when its file left the checkout during the run, would stay queued or
-        # running for good, as Airflow examines no run of a stale DAG, and the home page of Airflow
-        # would count it: it ends here as failed, with its tasks that had started, and the tasks
-        # that had not are skipped. This sets the states in the database, as an admin's mark does,
-        # so no alert goes: the listener of the alerts hears only the scheduler. A start that finds
-        # no such DAG, or the DAG paused and no such run, changes nothing and says nothing. v0.8.0,
-        # which updates from v0.7 only (ADR-0059), can leave this out.
-        import contextlib
-        import io
-
-        earlier = "agoranomos_demo_transform"
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            sys.argv = ["airflow", "dags", "pause", earlier, "--output", "json"]
-            main()
-        if earlier in said.getvalue():
-            print(f"Paused the DAG {earlier}, which agoranomos_transform replaces from v0.7.0")
-        from airflow.models.dagrun import DagRun
-        from airflow.utils.session import create_session
-        from airflow.utils.state import DagRunState, State, TaskInstanceState
-
-        with create_session() as session:
-            cut_off = [
-                run
-                for state in (DagRunState.QUEUED, DagRunState.RUNNING)
-                for run in DagRun.find(dag_id=earlier, state=state, session=session)
-            ]
-            for run in cut_off:
-                for instance in run.get_task_instances(session=session):
-                    if instance.state in (None, TaskInstanceState.SCHEDULED):
-                        instance.set_state(TaskInstanceState.SKIPPED, session=session)
-                    elif instance.state not in State.finished:
-                        instance.set_state(TaskInstanceState.FAILED, session=session)
-                run.set_state(DagRunState.FAILED)
-            ended = [run.run_id for run in cut_off]
-        for run_id in ended:
-            print(f"Marked the run {run_id} of the DAG {earlier} failed: the update cut it off")
         # The retention of this database (ADR-0044): the rows older than 90 days go on every start,
         # here, as a task has no access to the database of Airflow. No archive tables, which would
         # stay and grow the database. dag stays out of the tables, and no table of these brings it
@@ -835,7 +792,7 @@ services:
   # leaves a view that exists as it is, so a release that changes a view, or a new reporting
   # currency, which it also computes the rates of the core in, reaches the warehouse here; after
   # the build it builds the views of ops, once a run of the transform has made the tables of
-  # elementary, and drops by name the relations of an earlier release that no model builds or reads.
+  # elementary.
   # It runs dbt of the Airflow image as transformer, the one secret that it holds, on the network
   # data alone, as nobody, with neither the entrypoint of Airflow nor its settings, and waits for
   # the nodes of a run of the transform that write, which wait for it in turn
@@ -929,10 +886,10 @@ services:
       - ${AGORANOMOS_EXTENSIONS_DIR:-./extensions}/metadata:/opt/agoranomos/extensions/metadata:ro
       # The registry of the content of the package (ADR-0018): the entity IDs that Metabase gave
       # the collections, questions and dashboards that the setup jobs created, by the key of each in
-      # the code. Only this job and demo-init mount it. A new named volume takes the owner and mode
-      # of the folder that it is first mounted on: /var/tmp, the folder for temporary files that
-      # last, is open to every user of the Python image (mode 1777 in Debian), so the user 65534 of
-      # the jobs can write the volume.
+      # the code. Only this job and demo-init write it, and the backup service reads it, for the
+      # backups. A new named volume takes the owner and mode of the folder that it is first mounted
+      # on: /var/tmp, the folder for temporary files that last, is open to every user of the Python
+      # image (mode 1777 in Debian), so the user 65534 of the jobs can write the volume.
       - metabase-content:/var/tmp
     depends_on:
       metabase:
@@ -1138,6 +1095,7 @@ services:
       BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-12}
       # The images of the checkout, for the manifest of each backup: ./agoranomos passes them on.
       AGORANOMOS_IMAGES: ${AGORANOMOS_IMAGES:-}
+      CONTENT_REGISTRY: /run/lock/agoranomos-content.json
     volumes:
       - ./postgres:/opt/agoranomos/postgres:ro
       - ${AGORANOMOS_EXTENSIONS_DIR:-./extensions}:/opt/agoranomos/extensions:ro
@@ -1147,6 +1105,14 @@ services:
       # the folder of the image that it is mounted on while it is empty, and /var/tmp is open to
       # every user (mode 1777 in Debian), so the user of AGORANOMOS_UID can write it.
       - backup-status:/var/tmp
+      # The registry of the content of the package in Metabase (ADR-0018), read-only, which each
+      # backup copies (backup.sh). On a new stack this service can mount the volume before
+      # metabase-init does, and a new named volume takes the owner and the mode of the folder that
+      # it is first mounted on while it is empty: /run/lock is open to every user in this image
+      # (mode 1777 in Debian), as /var/tmp is in that of the jobs, so the user 65534 of the jobs
+      # can write the volume whichever service mounts it first. A folder that the image lacks would
+      # give the volume to root, and the jobs could not write it.
+      - metabase-content:/run/lock:ro
     # It writes into /backups and the status only. The image declares a volume for the data of
     # PostgreSQL, which this service does not use: the tmpfs takes its place, as for db-init.
     read_only: true
@@ -1203,7 +1169,7 @@ volumes:
   # The manifest of the dbt project for Cosmos: only metadata-export writes it (ADR-0027).
   dbt-manifest:
   # The registry of the content of the package in Metabase: only metabase-init and demo-init
-  # write it (ADR-0018).
+  # write it, and the backup service reads it (ADR-0018).
   metabase-content:
   # The certificates of the proxy of server mode.
   caddy-data:

@@ -7,7 +7,7 @@ name: Upgrade
 # Update to a new release says. tests/stack/test_upgrade.py records the stack before, and checks it
 # after: the migrations of the core applied and recorded, the backup that up takes before them,
 # the views of the marts that marts-init builds, the cards of the dashboards of the package and the
-# metadata of the marts in Metabase, the raw tables of the demo, and the demo going on. The stack
+# metadata of the marts in Metabase, the relations that the release leaves, and the demo going on. The stack
 # tests that check what an upgrade changes in Metabase follow it, and the summary of the job gives
 # the time of the upgrade, the memory of the stack during it, and what it left of the release.
 # Only the steps of this file run: the checkout of the tag brings the files of that release, and
@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       from:
-        description: The tag of the release to upgrade from, such as v0.4.5; the newest release when empty.
+        description: The tag of the release to upgrade from, such as v0.7.0; the newest release when empty.
         required: false
         type: string
 
@@ -39,13 +39,9 @@ jobs:
     name: Upgrade from the previous release
     runs-on: ubuntu-24.04
     # Two builds of the Airflow image, the first start of the previous release with its transform
-    # of the demo, the upgrade, whose first start of the current code runs the history of the demo
-    # again and the transform after it when the raw tables have the shape of a release before v0.5,
-    # and the checks, with a daily load and one more run of the transform. On the test server of
-    # the project, with 4 CPUs like a runner and both images built from its cache, on 11 November
-    # 2026: 16 minutes for the first start of v0.4.5, 18 for the upgrade and 13 for the checks of
-    # test_upgrade.py. A runner builds both images cold, so the job gets 180 minutes, an estimate
-    # until the first runs here measure it.
+    # of the demo, the upgrade, and the checks, with a daily load and one more run of the transform.
+    # The runs from v0.6.0 on runners took 23 to 36 minutes in all (9 and 11 December 2026), and
+    # the job keeps 180 minutes, room for a slow runner and a cold build of both images.
     timeout-minutes: 180
     permissions:
       contents: read
