@@ -253,20 +253,31 @@ def test_the_build_context_holds_only_what_the_dockerfile_copies():
 
 
 def test_the_image_installs_the_packages_of_the_dbt_project():
-    # dbt deps runs when the image is built, from the two files of the dbt project that it reads,
-    # into the packages-install-path of dbt_project.yml, so no task of dbt needs the network
-    # (ADR-0029). compose.yaml gives the build the context dbt.
+    # dbt deps runs when the image is built, from the three files of the dbt project that it
+    # reads, into the packages-install-path of dbt_project.yml, so no task of dbt needs the network
+    # (ADR-0029). It installs what the lock names, and the build fails when dbt deps had to write a
+    # new lock, as it does when the lock no longer follows packages.yml. compose.yaml gives the
+    # build the context dbt.
     text = dockerfile()
     [copy] = [line for line in text.splitlines() if line.startswith("COPY --from=dbt")]
+    deps = "/tmp/agoranomos/dbt-deps"  # noqa: S108 (a folder of the build, not of this host)
     assert copy.split() == [
         "COPY",
         "--from=dbt",
         "--chown=airflow:root",
         "dbt_project.yml",
         "packages.yml",
-        "/tmp/agoranomos/dbt-deps/",  # noqa: S108 (a folder of the build, not of this host)
+        "package-lock.yml",
+        f"{deps}/",
     ]
-    assert "/opt/airflow/dbt_venv/bin/dbt deps --project-dir /tmp/agoranomos/dbt-deps" in text
+    found = instructions(text)
+    keyword, commands = found[found.index(("COPY", copy.removeprefix("COPY "))) + 1]
+    assert keyword == "RUN"
+    assert [command.strip() for command in commands.split("&&")] == [
+        f"sha256sum {deps}/package-lock.yml > {deps}/package-lock.sha256",
+        f"/opt/airflow/dbt_venv/bin/dbt deps --project-dir {deps}",
+        f"sha256sum --check --strict {deps}/package-lock.sha256",
+    ]
     assert text.index(copy) > text.index("/opt/airflow/dbt_venv/bin/pip check")
     project = (AIRFLOW.parent / "dbt" / "dbt_project.yml").read_text(encoding="utf-8")
     assert re.search(r"^packages-install-path: /opt/airflow/dbt_packages$", project, re.MULTILINE)

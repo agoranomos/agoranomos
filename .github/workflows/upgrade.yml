@@ -11,11 +11,27 @@ name: Upgrade
 # tests that check what an upgrade changes in Metabase follow it, and the summary of the job gives
 # the time of the upgrade, the memory of the stack during it, and what it left of the release.
 # Only the steps of this file run: the checkout of the tag brings the files of that release, and
-# none of its own workflow files. The job runs every week, on Wednesday at 03:41 UTC, two days
-# after the weekly run of the Stack workflow, and by hand, with the tag of another release to
-# upgrade from if need be. GitHub may start a scheduled run hours late (the Upgrade of 18 November
-# 2026 started at 12:12), so the job keeps no distance from the daily load of the demo. It runs on
-# no pull request: one run takes two stacks, one after the other, and an hour or more. The secrets
+# none of its own workflow files.
+# Two jobs upgrade two combinations of the stack (#532, 14 December 2026): local mode on amd64 with
+# the LocalExecutor, the shape of .env.example, and server mode on arm64 with the CeleryExecutor,
+# with the proxy and the backup service of the ops profile, which init --server turns on, the
+# architecture of the reference server of the project, a Hetzner CAX21, and its own authority of
+# Caddy for agoranomos.localhost, as in the Stack workflow. So each mode, each architecture and
+# each variant of Airflow is upgraded every week: the variant decides which services take the new
+# image and run the daily load and the transform after the upgrade, and server mode adds the
+# image of the proxy and the backup that up takes before the migrations through the backup
+# service. The other two combinations would upgrade no service that these two leave out. Both
+# keep the demo, which stands for the data of a deployment: test_upgrade.py compares what the
+# previous release loaded and transformed with what the upgrade leaves, which a stack without the
+# demo does not have. After the checks of test_upgrade.py each job runs test_compose.py, every
+# service healthy and none killed at its memory limit after the upgrade, and test_server.py, which
+# in local mode skips. Until 14 December 2026 the job upgraded local mode with the LocalExecutor
+# alone. The certificate of Let's Encrypt through ACME stays checked by hand (stack.yml).
+# The jobs run every week, on Wednesday at 03:41 UTC, two days after the weekly run of the Stack
+# workflow, and by hand, with the tag of another release to upgrade from if need be. GitHub may
+# start a scheduled run hours late (the Upgrade of 18 November 2026 started at 12:12), so the jobs
+# keep no distance from the daily load of the demo. They run on no pull request: each takes two
+# stacks, one after the other, and half an hour or more. The secrets
 # of the stack are generated anew in every run, so the logs uploaded on failure hold nothing that
 # lives on.
 on:
@@ -36,12 +52,25 @@ concurrency:
 
 jobs:
   upgrade:
-    name: Upgrade from the previous release
-    runs-on: ubuntu-24.04
+    name: Upgrade from the previous release (${{ matrix.mode }} mode, ${{ matrix.arch }}, ${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: local
+            arch: amd64
+            variant: local
+          - mode: server
+            arch: arm64
+            variant: celery
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     # Two builds of the Airflow image, the first start of the previous release with its transform
     # of the demo, the upgrade, and the checks, with a daily load and one more run of the transform.
     # The runs from v0.6.0 on runners took 23 to 36 minutes in all (9 and 11 December 2026), and
-    # the job keeps 180 minutes, room for a slow runner and a cold build of both images.
+    # the job keeps 180 minutes, room for a slow runner and a cold build of both images. The job of
+    # server mode with the CeleryExecutor, which builds the image of the proxy twice too, took 23
+    # minutes up to the checks of test_upgrade.py in its first run from v0.7.0, by hand on 14
+    # December 2026, as the other job did (49160142090).
     timeout-minutes: 180
     permissions:
       contents: read
@@ -86,12 +115,28 @@ jobs:
           df -h /var/lib/docker
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /var/lib/docker
+      # The .env of the combination, made by the init of the release, as its user made it: in
+      # server mode for agoranomos.localhost, with the own authority of Caddy, and the CeleryExecutor
+      # through the overlay of the release.
       - name: Start the stack of the previous release
         env:
           TAG: ${{ steps.release.outputs.tag }}
+          MODE: ${{ matrix.mode }}
+          VARIANT: ${{ matrix.variant }}
         run: |
           git checkout --detach "$TAG"
-          ./agoranomos init
+          if [ "$MODE" = server ]; then
+            ./agoranomos init --server agoranomos.localhost
+            sed -i 's|^AGORANOMOS_TLS=.*|AGORANOMOS_TLS=internal|' .env
+            grep -qx 'AGORANOMOS_TLS=internal' .env
+            grep -qx 'COMPOSE_PROFILES=core,demo,server,ops' .env
+          else
+            ./agoranomos init
+          fi
+          if [ "$VARIANT" = celery ]; then
+            sed -i 's|^COMPOSE_FILE=.*|COMPOSE_FILE=compose.yaml:compose.celery.yaml|' .env
+            grep -qx 'COMPOSE_FILE=compose.yaml:compose.celery.yaml' .env
+          fi
           docker compose pull --quiet --ignore-buildable
           ./agoranomos up
       - name: Check out the current code
@@ -131,6 +176,8 @@ jobs:
           tests/stack/test_metabase_metadata.py
           tests/stack/test_advertising.py
           tests/stack/test_metrics.py
+      - name: Stack tests of the services and of the proxy after the upgrade
+        run: uv run pytest -v tests/stack/test_compose.py tests/stack/test_server.py
       - name: Collect the logs
         if: ${{ failure() }}
         run: |
@@ -140,7 +187,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: upgrade-logs
+          name: upgrade-logs-${{ matrix.mode }}-${{ matrix.arch }}-${{ matrix.variant }}
           path: stack-logs.txt
           retention-days: 3
 

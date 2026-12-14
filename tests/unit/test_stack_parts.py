@@ -134,6 +134,38 @@ def test_the_job_without_the_demo_runs_every_file() -> None:
     assert runs[-1].strip().endswith('-m "not demo and not transform"')
 
 
+def test_the_job_of_server_mode_without_the_demo_runs_every_file_and_a_full_restore() -> None:
+    """The job server-no-demo runs every file without the demo, as the job no-demo does, on a
+    push to main, every week and by hand but on no pull request, and then the round trip of a
+    backup of the job server, with ./agoranomos restore on empty volumes (#532)."""
+    block = job("server-no-demo")
+    assert "matrix" not in block
+    assert "--part" not in block
+    assert "github.event_name != 'pull_request'" in block.split("steps:", 1)[0]
+    runs = [line for line in block.splitlines() if "pytest tests/stack " in line]
+    assert [line.strip().rsplit(" -m ", 1)[1] for line in runs] == [
+        '"not demo"',
+        '"not demo and not transform"',
+    ]
+    # The commands of the round trip of the job server, in the same order, and then the tests of
+    # the stack that the restore started.
+    mine, server = round_trip(block), round_trip(job("server"))
+    assert mine[: len(server)] == server
+    assert any(
+        line.startswith("uv run python scripts/memory_report.py") and "./agoranomos restore" in line
+        for line in server
+    )
+    [last] = mine[len(server) :]
+    assert last.startswith("uv run pytest tests/stack/test_compose.py tests/stack/test_server.py")
+
+
+def round_trip(block: str) -> list[str]:
+    """The commands of the step of a job that backs up and restores, one for each line."""
+    step = block.split("- name: Back up, restore into the running stack", 1)[1]
+    script = step.split("run: |\n", 1)[1].split("\n      - ", 1)[0]
+    return [line.strip() for line in script.splitlines() if line.strip()]
+
+
 def test_the_job_with_another_ai_setting_runs_the_tests_of_ai_access_at_each_setting() -> None:
     """The job ai-setting runs a few files at the level off and again at answers, without --part,
     and between them the changes of the level, which skip without their opt-in in the other
