@@ -1,20 +1,21 @@
 """The upgrade from the previous release (ADR-0044): the stack of the tag of that release, with the
-demo, then the current code in the same checkout, on the same volumes, and ./agoranomos up.
+demo, then ./agoranomos update to the current code, in the same checkout, on the same volumes.
 
 The workflow Upgrade runs it in two steps. AGORANOMOS_UPGRADE=before runs on the stack of the
-previous release, once the checkout holds the current code and before ./agoranomos up: it records
-the relations of the warehouse with their oids, the migrations of the core that it has applied, the
+previous release, from a worktree of the current code beside its checkout, whose .env and backups
+folder it reads through links, before ./agoranomos update moves the checkout: it records the
+relations of the warehouse with their oids, the migrations of the core that it has applied, the
 backups, the rows of the marts, the dashboards of the package and the tables and fields of the marts
-as Metabase knows them, and the rates of the core. AGORANOMOS_UPGRADE=after, once ./agoranomos up
-has upgraded the stack, checks what the upgrade must do: db-init applied and recorded every
-migration that waited, the rates that the core held keep their rows and their source, with no load
-of their history again (ADR-0042), up took a backup before the migrations whose manifest names them,
-marts-init built the views of the marts from the seeds of the current code, every card of the
-dashboards of the package answers, on the same tables and fields of Metabase, the metadata of the
-marts is applied, no relation of the release stays that the current code neither builds nor reads,
-and the demo goes on, with no history again, a daily load and a run of the transform, and the Ops
-collection shows the runs of dbt. The checks that only an upgrade from a release before v0.7.0
-needed, of its raw tables of the demo, its relations of v0.4, its transform
+as Metabase knows them, and the rates of the core. AGORANOMOS_UPGRADE=after, once ./agoranomos
+update has upgraded the stack with the up of the current code, checks what the upgrade must do:
+db-init applied and recorded every migration that waited, the rates that the core held keep their
+rows and their source, with no load of their history again (ADR-0042), up took a backup before the
+migrations whose manifest names them, marts-init built the views of the marts from the seeds of the
+current code, every card of the dashboards of the package answers, on the same tables and fields of
+Metabase, the metadata of the marts is applied, no relation of the release stays that the current
+code neither builds nor reads, and the demo goes on, with no history again, a daily load and a run
+of the transform, and the Ops collection shows the runs of dbt. The checks that only an upgrade from
+a release before v0.7.0 needed, of its raw tables of the demo, its relations of v0.4, its transform
 agoranomos_demo_transform and the flags of the loads, left the base package with the code of those
 upgrades after v0.7.0, as a release upgrades from the previous minor release only (ADR-0059).
 AGORANOMOS_UPGRADE_FILE names the file in which the first step leaves what it found for the second.

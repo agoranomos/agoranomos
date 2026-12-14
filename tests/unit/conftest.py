@@ -18,8 +18,9 @@ makes docker network rm fail. FAKE_PSQL_OUTPUT is what psql in a container print
 FAKE_MIGRATIONS_OUTPUT and FAKE_MIGRATIONS_EXIT what it prints, and its exit status, for the SQL of
 the migrations of the core, FAKE_RATES_OUTPUT and FAKE_RATES_EXIT for the SQL of the age of the
 rates of the core, FAKE_WAREHOUSE_DATA and FAKE_WAREHOUSE_DATA_EXIT for the SQL with which
-up asks whether the warehouse holds data: t, the default, or f. Cli.stub replaces a stand-in, or
-adds a tool, for one test.
+up asks whether the warehouse holds data: t, the default, or f, and FAKE_DAG_RUNS_OUTPUT and
+FAKE_DAG_RUNS_EXIT for the SQL with which update asks Airflow for its DAG runs. Cli.stub replaces a
+stand-in, or adds a tool, for one test.
 """
 
 from __future__ import annotations
@@ -205,7 +206,9 @@ case "$1" in
         # nothing, as from a warehouse that no run of the transform has reached, and FAKE_RATES_EXIT
         # is its exit status. The SQL that reads pg_class by relkind,
         # with which up asks whether the warehouse holds data, gets FAKE_WAREHOUSE_DATA, t by
-        # default, and FAKE_WAREHOUSE_DATA_EXIT is its exit status.
+        # default, and FAKE_WAREHOUSE_DATA_EXIT is its exit status. The SQL that reads dag_run, with
+        # which update asks the database of Airflow for the DAG runs that run or wait, gets
+        # FAKE_DAG_RUNS_OUTPUT, by default nothing, and FAKE_DAG_RUNS_EXIT is its exit status.
         if [ "$1" = exec ]; then
           case " $* " in
             *" psql "*)
@@ -222,6 +225,10 @@ case "$1" in
                 *relkind*)
                   printf '%s\n' "${FAKE_WAREHOUSE_DATA:-t}"
                   exit "${FAKE_WAREHOUSE_DATA_EXIT:-0}"
+                  ;;
+                *dag_run*)
+                  [ -z "${FAKE_DAG_RUNS_OUTPUT:-}" ] || printf '%s\n' "$FAKE_DAG_RUNS_OUTPUT"
+                  exit "${FAKE_DAG_RUNS_EXIT:-0}"
                   ;;
               esac
               if [ -n "${FAKE_PSQL_OUTPUT+set}" ]; then
