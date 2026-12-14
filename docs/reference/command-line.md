@@ -246,11 +246,12 @@ The example is shortened and wrapped: `services` lists every container, and `mes
 | 0 | The command is done | every command |
 | 1 | The command failed for a cause that has no code of its own; its error says which | every command |
 | 2 | The call is wrong: an unknown command, or an option that the command does not take | an unknown command, `up`, `status` and `preflight` |
-| 3 | `preflight` stopped: Docker is missing or does not answer, or the machine or `.env` has a problem that its table names | `preflight`, `up`, `restore` |
-| 4 | The stack did not start: `docker compose up` failed, a service failed, or the wait ran out | `up`, `restore` |
-| 5 | The stack is up, but not complete: the demo is not ready, or the OAuth clients of Metabase are not deleted at the level `off` | `up`, `restore` |
+| 3 | `preflight` stopped: Docker is missing or does not answer, or the machine or `.env` has a problem that its table names | `preflight`, `up`, `restore`, `update` |
+| 4 | The stack did not start: `docker compose up` failed, a service failed, or the wait ran out | `up`, `restore`, `update` |
+| 5 | The stack is up, but not complete: the demo is not ready, or the OAuth clients of Metabase are not deleted at the level `off` | `up`, `restore`, `update` |
+| 10 | `init` changed `.env`, and `update` left the start of the new release to `up`, without `--yes` | `update` |
 
-`restore` also exits with 130, 143 or 129 when Ctrl-C, a `kill` or a dropped SSH session ends it, as do `up`, `status` and `preflight` with `--json`. `metadata diff` and `ai diff` keep their own codes, in which 2 means that the check could not run ([`metadata`](#metadata)). The other commands exit with 0 or 1.
+`restore` also exits with 130, 143 or 129 when Ctrl-C, a `kill` or a dropped SSH session ends it, as do `up`, `status` and `preflight` with `--json`. `update` passes on the code of the `up` of the new release once it runs it, and exits with 130, 143 or 129 too when an interrupt ends it after it stopped the services ([`update`](#update)). `metadata diff` and `ai diff` keep their own codes, in which 2 means that the check could not run ([`metadata`](#metadata)). The other commands exit with 0 or 1.
 
 ## The banner
 

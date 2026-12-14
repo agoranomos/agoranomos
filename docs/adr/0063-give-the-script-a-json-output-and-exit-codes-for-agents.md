@@ -72,5 +72,6 @@ The script writes the document itself. At the start, `--json` keeps the standard
 
 * **Implementation status, as of December 2026:** in place: `--json` of `up`, `status` and `preflight`, and the exit codes. The skill of installation that reads them, C12 of the roadmap, is planned.
 * [Command line](../reference/command-line.md#output-for-agents) describes the document and the codes.
+* `update`, which came on 14 December 2026, after this record was written ([#504](https://github.com/agoranomos/agoranomos/issues/504)), passes on the code of the `up` of the new release, and has a code of its own for a new case: 10, when the `init` of that release changed `.env` and `update` left the start to `up` ([Exit codes](../reference/command-line.md#exit-codes)).
 * Related decisions: [ADR-0014](0014-start-the-stack-with-one-script.md) (the script and its dependencies) and [ADR-0033](0033-support-claude-chatgpt-and-gemini-first.md) (the AI clients and their coding agents).
 * Revisit this record when an agent needs a field for a line that is a message today, such as the age of the last backup, or a stream of events during the wait of `up`.
