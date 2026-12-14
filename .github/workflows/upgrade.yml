@@ -2,10 +2,14 @@ name: Upgrade
 
 # Tests the upgrade from the previous release, on which the promise rests that a user only updates
 # (ADR-0044): the job starts the stack of the tag of the newest release with the demo, as a user of
-# that release runs it, lets its first start load and transform the demo, then checks out the
-# current code in the same checkout, on the same volumes, and runs ./agoranomos up, as the guide
-# Update to a new release says. tests/stack/test_upgrade.py records the stack before, and checks it
-# after: the migrations of the core applied and recorded, the backup that up takes before them,
+# that release runs it, lets its first start load and transform the demo, then runs
+# ./agoranomos update to a local tag of the current code, in the same checkout, on the same
+# volumes, as the guide Update to a new release says (#504): update stops the services that run
+# the files of the checkout, checks out the tag, and runs the init and the up of the current code.
+# A release whose script has no update, v0.7.0 and older, runs the update of the current code, as
+# the guide says for it. tests/stack/test_upgrade.py records the stack before, from a worktree of
+# the current code beside the checkout, so that the stack never sees the files of the current
+# code before update, and checks it after: the migrations of the core applied and recorded, the backup that up takes before them,
 # the views of the marts that marts-init builds, the cards of the dashboards of the package and the
 # metadata of the marts in Metabase, the relations that the release leaves, and the demo going on. The stack
 # tests that check what an upgrade changes in Metabase follow it, and the summary of the job gives
@@ -94,31 +98,58 @@ jobs:
           ./agoranomos init
           docker compose pull --quiet --ignore-buildable
           ./agoranomos up
-      - name: Check out the current code
+      # The tests of the current code record the stack of the release from a worktree beside the
+      # checkout, which stays at the tag until update moves it. Their docker compose reads the .env
+      # of the stack and the backups folder through links, as in the checkout.
+      - name: Check out the current code beside the release
         env:
           CURRENT: ${{ steps.release.outputs.current }}
+          WORKTREE: ${{ runner.temp }}/current
         run: |
-          git checkout --detach "$CURRENT"
+          git worktree add --detach "$WORKTREE" "$CURRENT"
+          ln -s "$GITHUB_WORKSPACE/.env" "$WORKTREE/.env"
+          ln -s "$GITHUB_WORKSPACE/backups" "$WORKTREE/backups"
+          cd "$WORKTREE"
           uv sync --locked
       - name: Record the stack of the previous release
+        working-directory: ${{ runner.temp }}/current
         env:
           AGORANOMOS_UPGRADE: before
           AGORANOMOS_UPGRADE_FILE: ${{ runner.temp }}/upgrade.json
         run: uv run pytest tests/stack/test_upgrade.py -v
       - name: Pull the images of the current code
+        working-directory: ${{ runner.temp }}/current
         run: docker compose pull --quiet --ignore-buildable
-      # The upgrade itself: the time of ./agoranomos up, with the build of the Airflow image, the
-      # backup, the migrations, the views and, with the demo, the history and the transform, and
-      # the memory of each service while it runs.
+      # The upgrade itself: the time of ./agoranomos update, with the stop of the services that run
+      # the files of the checkout, the checkout, the build of the Airflow image, the backup, the
+      # migrations, the views and, with the demo, the history and the transform, and the memory of
+      # each service while it runs. A commit of the current code is no release, so a local tag
+      # names it. --yes goes on to up after the settings that init adds, which a person looks at
+      # first, and --stop-runs stops the runs of the demo that its schedule or its assets started,
+      # as up did before update when it started the services of Airflow again with a new image.
       - name: Upgrade
         env:
           TAG: ${{ steps.release.outputs.tag }}
+          CURRENT: ${{ steps.release.outputs.current }}
+          WORKTREE: ${{ runner.temp }}/current
         run: |
+          git tag upgrade-current "$CURRENT"
+          if ./agoranomos help | grep -q '^  update '; then
+            update=(./agoranomos update)
+          else
+            git show "$CURRENT:agoranomos" > agoranomos-update
+            update=(sh agoranomos-update update)
+          fi
           started=$(date +%s)
-          uv run python scripts/memory_report.py --title "The upgrade from $TAG" --output "$GITHUB_STEP_SUMMARY" -- ./agoranomos up
+          uv run --project "$WORKTREE" python "$WORKTREE/scripts/memory_report.py" \
+            --title "The upgrade from $TAG" --output "$GITHUB_STEP_SUMMARY" \
+            -- "${update[@]}" upgrade-current --yes --stop-runs
           seconds=$(($(date +%s) - started))
-          printf '### The upgrade from %s\n\n./agoranomos up took %d min %d s.\n\n' \
+          rm -f agoranomos-update
+          test "$(git rev-parse HEAD)" = "$CURRENT"
+          printf '### The upgrade from %s\n\n./agoranomos update took %d min %d s.\n\n' \
             "$TAG" $((seconds / 60)) $((seconds % 60)) | tee -a "$GITHUB_STEP_SUMMARY"
+          uv sync --locked
       - name: Check the upgrade
         env:
           AGORANOMOS_UPGRADE: after
