@@ -502,10 +502,10 @@ jobs:
     runs-on: ubuntu-24.04
     # A cold build of the Airflow image and the first start with the demo, about 14 minutes as in
     # the job local; four files of quick tests twice; and six starts of a running stack, each with
-    # the one-shot jobs and a new container of Metabase. With five starts it took 19 minutes on 13
-    # December 2026 (#559), the starts of test_ai_levels.py under a minute each; the sixth, of
-    # build-sql, is an estimate of a few minutes more, which the run of #433 measures.
-    timeout-minutes: 45
+    # the one-shot jobs and a new container of Metabase. With the six starts it took 17.5 minutes on
+    # 13 December 2026 (#565): 10 to start the stack, 4 for the five starts and the calls of MCP of
+    # test_ai_levels.py, under a minute for the start at answers. With five it took 19 (#559).
+    timeout-minutes: 40
     permissions:
       contents: read
     env:
