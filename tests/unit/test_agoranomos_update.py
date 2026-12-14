@@ -298,10 +298,8 @@ def test_update_with_stop_runs_names_the_runs_that_it_stops(cli, clone):
     run = "agoranomos_transform\x1fasset_triggered__2026-12-14\x1frunning"
     result = update(cli, "v1.1.0", "--stop-runs", FAKE_DAG_RUNS_OUTPUT=run)
     assert result.returncode == 0, result.stderr
-    assert (
-        "warning: 1 DAG run is running or queued in Airflow, and --stop-runs stops its tasks"
-        not in result.stderr
-    )
+    warning = "1 DAG run is running or queued in Airflow, and --stop-runs stops the tasks"
+    assert warning in result.stderr
     assert "agoranomos_transform asset_triggered__2026-12-14 (running)" in result.stderr
     assert calls(cli)[0] == STOPPED_IN_LOCAL_MODE
 
