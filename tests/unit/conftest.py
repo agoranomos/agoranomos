@@ -29,8 +29,10 @@ from __future__ import annotations
 import os
 import pty
 import shutil
+import sqlite3
 import subprocess
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -546,3 +548,12 @@ def cli(tmp_path: Path) -> Cli:
         path.write_text(body, encoding="utf-8")
         path.chmod(0o755)
     return Cli(root=root, bin=bin_dir, log=tmp_path / "docker.log")
+
+
+@pytest.fixture
+def sqlite_db() -> Iterator[sqlite3.Connection]:
+    """An in-memory SQLite database that closes at teardown, also when the test fails. Python 3.13
+    warns of a connection left open when the collector frees it, in whichever test runs then."""
+    db = sqlite3.connect(":memory:")
+    yield db
+    db.close()

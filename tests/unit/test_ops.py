@@ -159,10 +159,9 @@ def test_the_view_of_the_loads_counts_the_whole_loads_with_the_last_intraday_loa
     assert {"last_intraday_at", "hours_since_intraday"} <= read
 
 
-def ops_loads_stand_in() -> sqlite3.Connection:
+def ops_loads_stand_in(db: sqlite3.Connection) -> sqlite3.Connection:
     """ops.ops_loads in SQLite, with the columns that the questions read, and an account of the
     settings, one taken out of them and a source of the rates, each late, and a fresh account."""
-    db = sqlite3.connect(":memory:")
     db.execute("ATTACH DATABASE ':memory:' AS ops")
     db.execute(
         "CREATE TABLE ops.ops_loads (platform, account_id, last_day_loaded, last_loaded_at,"
@@ -181,19 +180,19 @@ def ops_loads_stand_in() -> sqlite3.Connection:
     return db
 
 
-def test_late_accounts_counts_the_accounts_of_the_settings_and_the_rates():
+def test_late_accounts_counts_the_accounts_of_the_settings_and_the_rates(sqlite_db):
     # The maintainer's decision of 26 November 2026: an account that the settings no longer name,
     # whose last load ops.ops_loads keeps for good, is never late. The watcher leaves out the same
     # accounts (tests/unit/test_watcher.py).
     [question] = [q for q in ops.QUESTIONS if q["key"] == "late-accounts"]
     assert f"    AND {ops.IN_SETTINGS}" in question["query"]
-    assert ops_loads_stand_in().execute(question["query"]).fetchall() == [(2,)]
+    assert ops_loads_stand_in(sqlite_db).execute(question["query"]).fetchall() == [(2,)]
 
 
-def test_the_last_loads_show_whether_the_settings_name_each_account_and_list_those_last():
+def test_the_last_loads_show_whether_the_settings_name_each_account_and_list_those_last(sqlite_db):
     [question] = [q for q in ops.QUESTIONS if q["key"] == "loads"]
     assert question["columns"][-1] == "is_in_settings"
-    rows = ops_loads_stand_in().execute(question["query"]).fetchall()
+    rows = ops_loads_stand_in(sqlite_db).execute(question["query"]).fetchall()
     assert [(row[0], row[1], row[-1]) for row in rows] == [
         ("google_ads", "1234567890", 1),
         ("ecb", "EUR", None),
