@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 
@@ -51,7 +51,7 @@ BANK_OF_ITALY_CURRENCIES = {"USD", "GBP", "JPY", "CHF", "KZT", "CNY"}
 NBK_CURRENCIES = {"USD", "EUR", "RUB", "BYN", "GBP", "CNY"}
 
 
-def columns(row: dict[str, object]) -> set[str]:
+def columns(row: Mapping[str, object]) -> set[str]:
     """The columns of raw that a row of a source becomes: its keys, by the names that dlt gives
     them (snake_case)."""
     naming = NamingConvention()
