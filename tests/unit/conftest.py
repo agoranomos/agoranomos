@@ -20,7 +20,8 @@ the migrations of the core, FAKE_RATES_OUTPUT and FAKE_RATES_EXIT for the SQL of
 rates of the core, FAKE_WAREHOUSE_DATA and FAKE_WAREHOUSE_DATA_EXIT for the SQL with which
 up asks whether the warehouse holds data: t, the default, or f, and FAKE_DAG_RUNS_OUTPUT and
 FAKE_DAG_RUNS_EXIT for the SQL with which update asks Airflow for its DAG runs. Cli.stub replaces a
-stand-in, or adds a tool, for one test.
+stand-in, or adds a tool, for one test, and Cli.path_without gives the PATH of a machine that lacks
+a tool, such as docker or curl.
 """
 
 from __future__ import annotations
@@ -467,6 +468,25 @@ class Cli:
         path = self.bin / name
         path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
         path.chmod(0o755)
+
+    def path_without(self, *names: str) -> str:
+        """A PATH on which the tools names are missing, for a test of the script on a machine that
+        lacks them: the stand-ins of this checkout, then a folder of links to every other tool of
+        the PATH of the tests, the first of each name, as the shell would find it. The machine that
+        runs the tests may have the real tools, such as docker or curl, so taking the stand-in away
+        is not enough."""
+        folder = self.bin.parent / f"path-without-{'-'.join(names)}"
+        folder.mkdir()
+        for directory in [str(self.bin), *os.environ["PATH"].split(os.pathsep)]:
+            if not directory or not os.path.isdir(directory):
+                continue
+            for entry in os.scandir(directory):
+                link = folder / entry.name
+                if entry.name in names or link.is_symlink():
+                    continue
+                if os.path.isfile(entry.path) and os.access(entry.path, os.X_OK):
+                    link.symlink_to(entry.path)
+        return str(folder)
 
     def read_env(self) -> dict[str, str]:
         values: dict[str, str] = {}

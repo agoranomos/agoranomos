@@ -51,9 +51,31 @@ jobs:
       - run: uv run zensical build --strict
 
   tests:
+    # The name is a required check of the ruleset of main: keep it.
     name: Unit tests (pytest)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+      - run: uv sync --locked
+      # The coverage of the Python code, as information, with no threshold: the report goes into the
+      # log and into the summary of the job. pyproject.toml sets what it measures.
+      - run: uv run pytest -n auto --cov --cov-report=term --cov-report="markdown-append:$GITHUB_STEP_SUMMARY"
+
+  tests-macos:
+    # The unit tests on macOS, where the documentation supports the stack and the script has branches
+    # of its own, such as the check of ports with netstat and lsof. macos-26 is the image of Apple
+    # Silicon (arm64), pinned as ubuntu-24.04 is, not macos-latest. Not a required check.
+    name: Unit tests on macOS (pytest)
+    runs-on: macos-26
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

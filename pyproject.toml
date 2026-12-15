@@ -10,9 +10,11 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "coverage==7.18.0",
     "mypy==2.4.1",
     "prek==0.6.1",
     "pytest==9.2.0",
+    "pytest-cov==7.1.0",
     "pytest-xdist==3.9.0",
     "pyyaml==6.0.4",
     "ruff==0.17.7",
@@ -47,6 +49,23 @@ markers = [
     "transform: a stack test that loads or transforms the demo, or reads what such a run left in its module, which takes minutes",
     "demo: a stack test that needs the profile demo, the data of the fictional platforms or the content of the demo in Metabase, which .env lists by default; it skips without it, and the job of CI without the demo leaves it out with -m \"not demo\"",
 ]
+
+# coverage measures which lines and branches of the Python code the unit tests run, as information,
+# with no threshold. CI prints the report in the job Unit tests (pytest); a run of your own:
+#   uv run pytest -n auto --cov
+# The plain uv run pytest -n auto measures nothing, so it stays as fast. A test that runs a file of
+# the code as a program of its own, with sys.executable, counts too, through the patch of subprocess,
+# unless it gives the program an environment without that of the test. The script ./agoranomos is
+# shell, which coverage does not see: CONTRIBUTING.md says how its tests cover it.
+[tool.coverage.run]
+source = ["airflow/dags", "airflow/plugins", "metabase", "scripts"]
+branch = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+skip_covered = true
+skip_empty = true
+sort = "cover"
 
 # mypy checks the types of the Python code in three runs, which the hooks mypy of
 # .pre-commit-config.yaml make (uv run prek run mypy --all-files):
