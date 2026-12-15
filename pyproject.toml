@@ -54,9 +54,9 @@ markers = [
 #   uv run mypy --no-check-untyped-defs --cache-dir .mypy_cache/unit tests/unit
 #   uv run mypy --no-check-untyped-defs --cache-dir .mypy_cache/stack tests/stack
 #   uv run mypy --no-check-untyped-defs --cache-dir .mypy_cache/smoke tests/smoke
-# Each folder of tests is a run, as they have modules of the same names, such as conftest, which
-# pytest imports from the folder of each file. Each folder of code is a root of top-level modules,
-# as pytest and the images see them.
+# Each folder of tests is a run, as those of the unit tests and of the stack tests have modules of
+# the same names, such as conftest, which pytest imports from the folder of each file. Each folder
+# of code is a root of top-level modules, as pytest and the images see them.
 [tool.mypy]
 python_version = "3.13"
 files = ["airflow/dags", "airflow/plugins", "metabase", "scripts"]
