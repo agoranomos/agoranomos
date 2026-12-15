@@ -461,6 +461,18 @@ jobs:
           df -h /var/lib/docker
       - name: Pull the images
         run: docker compose pull --quiet --ignore-buildable
+      # The proxy of server mode needs ports 80 and 443 of the runner, and the preflight of
+      # ./agoranomos up stops when either is in use. In December 2026 some runners, amd64 and
+      # arm64, had a listener on port 443 when the job started. This names what listens there and
+      # waits up to two minutes for it to go; the preflight still fails the job if a port stays in
+      # use.
+      - name: Wait for the ports of the proxy
+        run: |
+          for _ in $(seq 24); do
+            sudo ss -Hltn '( sport = :80 or sport = :443 )' | grep -q . || exit 0
+            sudo ss -ltnp '( sport = :80 or sport = :443 )'
+            sleep 5
+          done
       - name: Start the stack
         run: ./agoranomos up
       - name: Stack tests
@@ -578,6 +590,14 @@ jobs:
           df -h /var/lib/docker
       - name: Pull the images
         run: docker compose pull --quiet --ignore-buildable
+      # As in the job server: what listens on the ports of the proxy, and a wait for them.
+      - name: Wait for the ports of the proxy
+        run: |
+          for _ in $(seq 24); do
+            sudo ss -Hltn '( sport = :80 or sport = :443 )' | grep -q . || exit 0
+            sudo ss -ltnp '( sport = :80 or sport = :443 )'
+            sleep 5
+          done
       - name: Start the stack
         run: ./agoranomos up
       # As in the job no-demo: the empty model, and the start after the first run of the transform.

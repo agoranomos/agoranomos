@@ -122,6 +122,16 @@ jobs:
           df -h /var/lib/docker
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /var/lib/docker
+      # As in the jobs of server mode of stack.yml: what listens on the ports of the proxy, which
+      # some runners held in December 2026, and a wait of up to two minutes for them.
+      - name: Wait for the ports of the proxy
+        if: ${{ matrix.mode == 'server' }}
+        run: |
+          for _ in $(seq 24); do
+            sudo ss -Hltn '( sport = :80 or sport = :443 )' | grep -q . || exit 0
+            sudo ss -ltnp '( sport = :80 or sport = :443 )'
+            sleep 5
+          done
       # The .env of the combination, made by the init of the release, as its user made it: in
       # server mode for agoranomos.localhost, with the own authority of Caddy, and the CeleryExecutor
       # through the overlay of the release.

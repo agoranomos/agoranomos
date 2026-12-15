@@ -125,7 +125,9 @@ def exchange(
             "advertiser authorization URL again for a new one"
         )
         raise ConnectError(scrub(said, secrets))
-    data = answer.get("data") if isinstance(answer.get("data"), dict) else {}
+    data = answer.get("data")
+    if not isinstance(data, dict):
+        data = {}
     token = data.get("access_token")
     if not isinstance(token, str) or not token:
         raise ConnectError("TikTok answered the exchange without a token")
@@ -192,7 +194,8 @@ def connect(
     values = [line.strip() for line in lines[:3]]
     if len(values) < 3:
         raise ConnectError("the exchange reads the app ID, the secret and the code, a line each")
-    token, reached = exchange(*values, opener=opener)
+    app_id, secret, auth_code = values
+    token, reached = exchange(app_id, secret, auth_code, opener=opener)
     return [token, *compared(reached, extensions)]
 
 

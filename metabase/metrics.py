@@ -131,7 +131,7 @@ def declared(document: Mapping[str, Any]) -> list[Declared]:
     keys = [(m.table, m.slug) for m in found]
     if len(keys) != len(set(keys)):
         raise metadata.MetadataError("two metrics of one mart have the same name")
-    levels = {}
+    levels: dict[str, str] = {}
     for metric in found:
         if levels.setdefault(metric.level.casefold(), metric.table) != metric.table:
             raise metadata.MetadataError(

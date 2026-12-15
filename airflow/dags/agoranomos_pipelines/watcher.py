@@ -79,7 +79,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -440,6 +440,8 @@ def plan(current: Iterable[Problem], rows: Iterable[Row], checked: set[str], now
     held = {row.key: row for row in rows}
     result = Plan()
     remaining = []
+    # When each row that stays was notified: its notified_at, which is not None.
+    notified: list[datetime] = []
     for key, problem in found.items():
         row = held.get(key)
         if row is None:
@@ -452,7 +454,8 @@ def plan(current: Iterable[Problem], rows: Iterable[Row], checked: set[str], now
             result.new.append(Problem(row.kind, row.subject, row.reason, row.since, problem.detail))
         else:
             remaining.append((row, problem))
-    if remaining and min(row.notified_at for row, _ in remaining) <= now - REMINDER:
+            notified.append(row.notified_at)
+    if remaining and min(notified) <= now - REMINDER:
         result.still = [
             Problem(row.kind, row.subject, row.reason, row.since, problem.detail)
             for row, problem in remaining
@@ -479,13 +482,13 @@ def line(problem: Problem | Row, at: str) -> str:
     words = [f"{problem.kind} {problem.reason}" if problem.kind == "quarantine" else problem.reason]
     if problem.subject:
         words.append(problem.subject)
-    when = problem.since if at == "since" else problem.recovered_at
+    when = problem.recovered_at if at != "since" and isinstance(problem, Row) else problem.since
     text = f"- {', '.join(words)}, {at} {moment(when)}"
     detail = getattr(problem, "detail", "")
     return f"{text} ({detail})" if detail and at == "since" else text
 
 
-def section(heading: str, items: list[Problem] | list[Row], at: str) -> list[str]:
+def section(heading: str, items: Sequence[Problem | Row], at: str) -> list[str]:
     if not items:
         return []
     ordered = sorted(items, key=lambda item: (item.kind, item.subject, item.reason))
@@ -630,7 +633,9 @@ def watch(
 
         connect = psycopg2.connect
     if sender is None:
-        from agoranomos_alerts import send as sender
+        from agoranomos_alerts import send
+
+        sender = send
     connection = connect(
         **maintenance.transformer_credentials(),
         connect_timeout=10,

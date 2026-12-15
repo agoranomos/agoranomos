@@ -103,7 +103,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
-from typing import TextIO
+from typing import Any, TextIO
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -757,7 +757,7 @@ def usage(headers) -> Usage:
             said.append(f"{name} is not JSON")
             continue
         said.append(f"{name} {json.dumps(value, sort_keys=True)}")
-        entries = []
+        entries: list[dict[str, Any]] = []
         if name.startswith("X-Business-Use-Case") and isinstance(value, dict):
             for found in value.values():
                 if isinstance(found, list):
@@ -875,7 +875,9 @@ class Api:
         if wait is None and (found.percent is None or found.percent <= PAUSE_AT):
             return
         error = wait is not None
-        wait = min(wait if error else found.reset or THROTTLE_WAIT, MAX_WAIT)
+        if wait is None:
+            wait = found.reset or THROTTLE_WAIT
+        wait = min(wait, MAX_WAIT)
         percent = "?" if found.percent is None else f"{found.percent:g}"
         if self.deadline is not None and monotonic() + wait > self.deadline:
             raise self.fail(
@@ -1123,6 +1125,7 @@ def report_run(api: Api, subject: str, account_id: str, params: dict[str, str], 
         if status == COMPLETED:
             write_rows(api.pages(subject, f"{run_id}/insights", {"limit": str(LIMIT)}), file)
             return
+        found: tuple[int | None, int | None] | None
         found = (code_of(ended.get("error_code")), code_of(ended.get("error_subcode")))
         said = f"report run {run_id} ended with {status}"
         if status != FAILED_JOB:
@@ -1496,7 +1499,7 @@ def load(
                     )
                 )
         loaded_at = datetime.now(UTC)
-        record = [
+        record: list[dict[str, Any]] = [
             {
                 "account_id": account_id,
                 "as_of": yesterday(now, account.account["timezone_name"]) + timedelta(days=1),
@@ -1530,8 +1533,8 @@ def load(
         counts = row_counts(pipeline)
         if portion is None:
             remember(cache, cached, read)
-    for table, rows in sorted(counts.items()):
-        log.info("Loaded %d rows into %s.%s, as of %s", rows, DATASET, table, now.isoformat())
+    for table, count in sorted(counts.items()):
+        log.info("Loaded %d rows into %s.%s, as of %s", count, DATASET, table, now.isoformat())
     log.info("%d calls to the Graph API for %d accounts", api.requests, len(wanted) - len(left))
     if left:
         log.warning(
@@ -1625,10 +1628,10 @@ def load_intraday(
             ]
             run(pipeline, resources)
             counts = row_counts(pipeline)
-    for table, rows in sorted(counts.items()):
+    for table, count in sorted(counts.items()):
         log.info(
             "Loaded %d rows of the current day into %s.%s, as of %s",
-            rows,
+            count,
             DATASET,
             table,
             now.isoformat(),
