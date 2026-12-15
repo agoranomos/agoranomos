@@ -165,7 +165,8 @@ class StandInResponse:
 
     def __init__(self, body: bytes, size: int = 101, broken_off: bool = False):
         self.body, self.size, self.broken_off = body, size, broken_off
-        self.read, self.closed, self.chunk_sizes = 0, False, []
+        self.read, self.closed = 0, False
+        self.chunk_sizes: list[int] = []
 
     def iter_content(self, chunk_size):
         self.chunk_sizes.append(chunk_size)
@@ -220,7 +221,7 @@ def answer(
         raise HTTPError(
             types.SimpleNamespace(status_code=403, text='{"error": "PERMISSION_DENIED"}')
         )
-    customer = {"resourceName": f"customers/{account_id}", "id": account_id}
+    customer: dict[str, object] = {"resourceName": f"customers/{account_id}", "id": account_id}
     if gaql.endswith("FROM customer"):
         customer |= {"timeZone": ZONES[account_id], "currencyCode": "USD", "manager": False}
         return [{"results": [{"customer": customer}]}]

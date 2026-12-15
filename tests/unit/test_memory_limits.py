@@ -97,7 +97,8 @@ def waits(name: str = "compose.yaml") -> dict[str, dict[str, str]]:
     own: dict[str, dict[str, str]] = {}
     merged: dict[str, str] = {}  # the anchored block that a service merges
     owner, block_anchor, in_services = None, None, False
-    depends, depends_indent, waited = None, 0, None
+    depends: dict[str, str] | None = None  # the depends_on of the service or block being read
+    depends_indent, waited = 0, None
     for line in (REPO_ROOT / name).read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue

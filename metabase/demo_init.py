@@ -40,6 +40,7 @@ answered.
 from __future__ import annotations
 
 import copy
+import functools
 import os
 import sys
 import time
@@ -503,7 +504,7 @@ class Deadline:
         return clock() >= self.at
 
 
-def wait_until[T](check: Callable[[], T], deadline: Deadline, what: str, hint: str) -> T:
+def wait_until[T](check: Callable[[], T | None], deadline: Deadline, what: str, hint: str) -> T:
     """Look with check every POLL_INTERVAL seconds until it gives a true result, and return it. A
     step that is not done by the deadline stops the job with a line that names the step (what)
     and says where to look (hint)."""
@@ -579,7 +580,7 @@ def wait_for_dags(airflow: Airflow, deadline: Deadline) -> None:
     """Wait until the DAG processor has loaded the demo DAGs; until then Airflow answers 404."""
     for dag_id in (LOAD_DAG, TRANSFORM_DAG, DAILY_DAG, INTRADAY_DAG):
         wait_until(
-            lambda dag_id=dag_id: airflow.call("GET", f"/api/v2/dags/{dag_id}", missing_ok=True),
+            functools.partial(airflow.call, "GET", f"/api/v2/dags/{dag_id}", missing_ok=True),
             deadline,
             f"Airflow did not load the DAG {dag_id}",
             "see ./agoranomos logs airflow-dag-processor",
@@ -936,7 +937,7 @@ def demo_package(marts: metadata.Metadata, fields: Fields) -> content.Package:
 # 0.64.1); a question of the dashboard of v0.1 leaves that dashboard too. An item of any other kind
 # that a collection of Metabase 0.64.1 can hold, a document or a pulse, keeps the collection of v0.1
 # where it is (valid-collection-models, collections/children.clj, read in October 2026).
-TAKE_OUT = {
+TAKE_OUT: dict[str, tuple[str, str, dict[str, Any]]] = {
     "card": ("question", "card", {"collection_id": None}),
     "dataset": ("model", "card", {"collection_id": None}),
     "metric": ("metric", "card", {"collection_id": None}),
@@ -982,7 +983,7 @@ def demo_of_v01(
     names = {**V01_KEYS, DASHBOARD_V01: ADVERTISING}
     for item in sorted(items, key=lambda item: item["id"]):
         model = "dashboard" if item.get("name") == DASHBOARD_V01 else "card"
-        key = names.get(item.get("name"))
+        key = names.get(item.get("name", ""))
         if (
             key is not None
             and key not in found
@@ -1083,7 +1084,8 @@ def adopt_earlier_demo(metabase: Metabase, registry: content.Registry, log: cont
     held = content.everything_in(metabase, old["id"])
     stray = next((i for i in held if i.get("entity_id") not in named), None)
     if stray is not None:
-        word = TAKE_OUT.get(stray.get("model"), (stray.get("model"),))[0]
+        model = str(stray.get("model"))
+        word = TAKE_OUT[model][0] if model in TAKE_OUT else model
         raise content.ContentError(
             f"the collection of v0.1 got a {word} {stray['id']} before demo-init could lock it, "
             "which the demo does not ship: it stays at the root, view-only, and the next start "
