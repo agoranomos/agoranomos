@@ -1,7 +1,7 @@
 # The Airflow image of agoranomos: the official image, with dlt and Cosmos in Airflow's own environment,
 # dbt in a virtual environment of its own (ADR-0002, ADR-0005), and the plugins of airflow/plugins.
 # ./agoranomos up builds it from this folder, and it is never pushed to a registry.
-FROM apache/airflow:3.4.0-python3.13@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572
+FROM apache/airflow:3.4.1-python3.13@sha256:027275fd9c9e4a646b4a91e1b2a0cf4cf3bf04b3c6a7f22e7894f1d04ede55f7
 
 # No usage telemetry from the tools that this image adds; compose.yaml sets the same variables.
 ENV RUNTIME__DLTHUB_TELEMETRY=false \
