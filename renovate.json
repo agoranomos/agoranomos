@@ -11,6 +11,13 @@
       "depNameTemplate": "googleapis/release-please",
       "extractVersionTemplate": "^v(?<version>.+)$",
       "versioningTemplate": "semver"
+    },
+    {
+      "description": "The packages of the dbt project in dbt/packages.yml. Renovate has no manager for the packages of dbt and no datasource for the hub of dbt, hub.getdbt.com (as of 45.32.2, December 2026), and the hub gives no date of release. So each package names, in a comment above its version, the GitHub repository whose tags the hub takes it from, and the datasource github-tags reads them with their dates, for the three-day wait of minimumReleaseAge. The name of the hub stays the name of the dependency.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)dbt/packages\\.yml$/"],
+      "matchStrings": ["- package: (?<depName>\\S+)\\n\\s+# renovate: datasource=(?<datasource>\\S+) packageName=(?<packageName>\\S+)\\n\\s+version: (?<currentValue>\\S+)"],
+      "versioningTemplate": "semver"
     }
   ],
   "pre-commit": {
@@ -42,6 +49,16 @@
       "description": "Update zensical in pyproject.toml and the version that the check-docs-site hook installs in one pull request (a unit test checks that the two are the same).",
       "matchDepNames": ["zensical"],
       "groupName": "zensical"
+    },
+    {
+      "description": "Update mypy in pyproject.toml and the version that the three mypy hooks install in one pull request (a unit test checks that they are the same).",
+      "matchDepNames": ["mypy"],
+      "groupName": "mypy"
+    },
+    {
+      "description": "Update pytest in pyproject.toml and the version that the three mypy hooks install, for the types of the tests, in one pull request (a unit test checks that they are the same).",
+      "matchDepNames": ["pytest"],
+      "groupName": "pytest"
     },
     {
       "description": "Python stays on the version chosen in ADR-0012: changing it is a decision, not a routine update.",
@@ -130,6 +147,12 @@
       "matchPackageNames": ["dbt-core", "dbt-postgres"],
       "matchUpdateTypes": ["major", "minor"],
       "enabled": false
+    },
+    {
+      "description": "The packages of the dbt project, which the Airflow image installs from dbt/package-lock.yml. Renovate changes the version in dbt/packages.yml but cannot run dbt deps, so the lock no longer follows it, and the unit tests and the build of the image fail until the lock is made again on the branch of the pull request, with the command of CONTRIBUTING.md, which the body of the pull request repeats. The maintainer merges it after the stack tests, as the update changes the code that every run of dbt runs.",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["dbt/packages.yml"],
+      "prBodyNotes": ["dbt/package-lock.yml does not follow this change by itself. On this branch, run `uv run --no-project --isolated --python 3.13 --with-requirements airflow/dbt-requirements.txt dbt deps --lock --project-dir dbt`, check that the new version of dbt_utils is in the range that elementary asks for and that each package takes the dbt of the image, and push the new lock (CONTRIBUTING.md). Until then the unit tests and the build of the Airflow image fail."]
     },
     {
       "description": "The Airflow image of agoranomos is built from airflow/Dockerfile and has no registry to look up.",

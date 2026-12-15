@@ -10,10 +10,12 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "mypy==2.4.1",
     "prek==0.6.1",
     "pytest==9.2.0",
-    "pytest-xdist==3.8.0",
-    "ruff==0.17.6",
+    "pytest-xdist==3.9.0",
+    "pyyaml==6.0.4",
+    "ruff==0.17.7",
     "zensical==0.1.6",
 ]
 
@@ -45,3 +47,44 @@ markers = [
     "transform: a stack test that loads or transforms the demo, or reads what such a run left in its module, which takes minutes",
     "demo: a stack test that needs the profile demo, the data of the fictional platforms or the content of the demo in Metabase, which .env lists by default; it skips without it, and the job of CI without the demo leaves it out with -m \"not demo\"",
 ]
+
+# mypy checks the types of the Python code in three runs, which the hooks mypy of
+# .pre-commit-config.yaml make (uv run prek run mypy --all-files):
+#   uv run mypy                                                           # the code
+#   uv run mypy --no-check-untyped-defs --cache-dir .mypy_cache/unit tests/unit
+#   uv run mypy --no-check-untyped-defs --cache-dir .mypy_cache/stack tests/stack
+# The two folders of tests are two runs, as they have modules of the same names, such as conftest,
+# which pytest imports from the folder of each file. Each folder of code is a root of top-level
+# modules, as pytest and the images see them.
+[tool.mypy]
+python_version = "3.13"
+files = ["airflow/dags", "airflow/plugins", "metabase", "scripts"]
+mypy_path = ["scripts", "metabase", "airflow/dags", "airflow/plugins"]
+# The code is checked inside the functions that have no annotations too. The tests are not (the
+# flag of their runs): their functions have none, and their stand-ins of modules and literal dicts
+# would need annotations that check nothing of the code; their annotated helpers are checked.
+# strict is not set: the tasks of Airflow and the sources of dlt come through untyped decorators.
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true
+# An ignore names its error code, and says why next to it.
+enable_error_code = ["ignore-without-code"]
+disable_error_code = ["annotation-unchecked"]
+
+# The libraries that only the images of the stack install, and PyYAML, whose stubs would type little
+# as safe_load gives Any: they are not in the root project, which stays light, so mypy sees them as
+# untyped (Any) and checks how the code uses its own values, not theirs.
+[[tool.mypy.overrides]]
+module = [
+    "airflow.*",
+    "apprise.*",
+    "cosmos.*",
+    "dlt.*",
+    "google.*",
+    "pendulum.*",
+    "psycopg2.*",
+    "sqlalchemy.*",
+    "yaml.*",
+]
+ignore_missing_imports = true

@@ -194,6 +194,26 @@ def backups(tmp_path: Path) -> Path:
     return root
 
 
+def registry_file(backups: Path) -> Path:
+    """Where the script finds the registry of the content of Metabase, which compose.yaml mounts
+    read-only: a file in a folder of its own, which no test has written yet."""
+    return backups.parent / "metabase-content" / "agoranomos-content.json"
+
+
+# A registry of the content of Metabase as metabase/content.py writes it: no secret.
+REGISTRY = (
+    '{\n  "format": 1,\n  "items": {\n    "agoranomos": {\n'
+    '      "entity_id": "Abcdefghij0123456789_",\n      "model": "collection"\n    }\n  }\n}\n'
+)
+
+
+def write_registry(backups: Path) -> Path:
+    path = registry_file(backups)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(REGISTRY, encoding="utf-8")
+    return path
+
+
 def environment(backups: Path, **fake: str) -> dict[str, str]:
     tmp = backups.parent
     return {
@@ -202,6 +222,8 @@ def environment(backups: Path, **fake: str) -> dict[str, str]:
         "EXTENSIONS": str(tmp / "extensions"),
         "STARTED_FILE": str(tmp / "started"),
         "STATUS_FILE": str(tmp / "status.json"),
+        # No registry of the content of Metabase unless a test writes one (registry_file).
+        "CONTENT_REGISTRY": str(registry_file(backups)),
         "FAKE_LOG": str(tmp / "tools.log"),
         "FAKE_NOW": str(NOW),
         "TZ": "UTC",
@@ -385,6 +407,61 @@ def test_the_manifest_names_the_kind_each_file_with_its_size_and_checksum_and_th
     # A backup that up did not take before migrations of the core has no word of them.
     assert "note" not in found
     assert "migrations" not in found
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_backup_copies_the_registry_of_the_content_of_metabase_after_its_dump(shell, backups):
+    # ADR-0018: the entity IDs of the content of the package, with which a restore keeps the
+    # restored collection agoranomos, readable by its owner only and checked as every file.
+    registry = write_registry(backups)
+    registry.chmod(0o644)
+    result = run(shell, backups, "now")
+    assert result.returncode == 0, result.stderr
+    folder = backups / NAME
+    copy = folder / "metabase-content.json"
+    assert copy.read_text(encoding="utf-8") == REGISTRY
+    assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+    files = {item["name"]: item for item in manifest(backups, NAME)["files"]}
+    assert sorted(files) == sorted([*FILES, "metabase-content.json"])
+    assert files["metabase-content.json"]["sha256"] == hashlib.sha256(REGISTRY.encode()).hexdigest()
+    assert run(shell, backups, "verify", NAME).returncode == 0
+    copy.write_text(REGISTRY.replace("Abcdefghij", "Zbcdefghij"), encoding="utf-8")
+    damaged = run(shell, backups, "verify", NAME)
+    assert damaged.returncode == 1
+    assert f"{NAME} is damaged" in damaged.stderr
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_backup_without_a_registry_holds_none_and_says_so(shell, backups):
+    # Before metabase-init first makes the content, as on the first start with the ops profile.
+    result = run(shell, backups, "now")
+    assert result.returncode == 0, result.stderr
+    assert not (backups / NAME / "metabase-content.json").exists()
+    assert "no registry of the content of Metabase yet" in result.stdout
+
+
+def test_the_registry_is_copied_after_the_dumps():
+    # After the dump of Metabase, so that the registry names every item of the dump: an item that a
+    # setup job makes in between is only made again after a restore, never twice.
+    order = shell_function("take_backup").splitlines()
+    dumps = next(i for i, line in enumerate(order) if "dump_database" in line)
+    copy = next(i for i, line in enumerate(order) if "copy_registry" in line)
+    assert dumps < copy
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_registry_that_cannot_be_read_fails_its_step(shell, backups):
+    if os.geteuid() == 0:
+        pytest.skip("root reads a file of mode 000")
+    registry = write_registry(backups)
+    registry.chmod(0o000)
+    try:
+        result = run(shell, backups, "now")
+    finally:
+        registry.chmod(0o644)
+    assert result.returncode == 1
+    assert latest(backups)["step"] == "the copy of the registry of the content of Metabase"
+    assert not list(backups.glob(".partial-*"))
 
 
 @pytest.mark.parametrize("shell", SHELLS)

@@ -24,7 +24,7 @@ rows, and metabase_reader and ai_reader may not read staging.
   the graph, and a seed that fails fails the job. The views read the core, which no run drops.
   Their tests and those of the seeds run in the next run of the transform, the gate G1 (ADR-0039),
   as data to fix is no reason to keep the stack from starting.
-* Where they do not, as in a new warehouse or one of v0.4, dbt build --select +marts with the
+* Where they do not, as in a new warehouse, dbt build --select +marts with the
   seeds: the views of staging, the models of the core and the snapshots that the views read, in
   the order of the graph and with their tests (#187), over the loads that the transform has
   pinned, none in a new warehouse, the settings of the deployment and the sources that no load has
@@ -57,18 +57,11 @@ the questions on such a view show the error of PostgreSQL until a run of the tra
 as on a new warehouse, where no run has made the tables of elementary yet and the job leaves the
 views of ops to the first one.
 
-Then the job drops the relations of earlier releases in LEFTOVERS that the warehouse holds, each
-by its name and its kind, and names each in its log: no model of this release builds or reads
-them, and no build of dbt takes them with it. On a warehouse of v0.4 the build has by then built
-the views of staging again, and the views of v0.4 that read those relations went with the views
-that they read. A drop that fails, as for a view of a deployment
-over one of them, is a warning, and the relation stays until a start that can drop it.
-
 The job takes the advisory lock of dbt/macros/marts_init.sql first, exclusive, on a connection of
-its own, and keeps it until both builds of dbt end and the drops are done: the nodes of a run of
-the transform that write take it, shared, so the job waits for those that write when it starts,
-and the nodes that come after wait for the job, as max_active_runs of the DAG does not reach a
-service outside Airflow. dbt runs without DBT_JOB_RUN_ID, so its own nodes do not take the lock.
+its own, and keeps it until both builds of dbt end: the nodes of a run of the transform that write
+take it, shared, so the job waits for those that write when it starts, and the nodes that come after
+wait for the job, as max_active_runs of the DAG does not reach a service outside Airflow. dbt runs
+without DBT_JOB_RUN_ID, so its own nodes do not take the lock.
 
 The file uses the standard library, and psycopg2 of the virtual environment of dbt, whose Python
 runs it. Its own problems are one line that names the step, and the exit code is that of the
@@ -144,26 +137,6 @@ STATE = (
     "(SELECT count(*) FROM pg_catalog.pg_class AS c "
     "JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace "
     "WHERE n.nspname = 'ops' AND c.relname = ANY(%s)) = %s"
-)
-# The relations of earlier releases that no model, seed or snapshot of this release builds or
-# reads, and that an upgrade would otherwise leave, by name and kind; never a pattern, so that
-# nothing of a deployment or of this release goes with them. v0.4 built the statistics of the ads
-# and of the ad groups in staging as tables, which hold a copy of them, and the platforms as a view
-# over a seed, which dbt fills again in place. Its other models were views over the views of
-# staging: dbt builds a view again under its name and drops the old one with cascade, which takes
-# the views of v0.4 over it. transformer owns all three, as it ran dbt in v0.4 too.
-LEFTOVERS = (
-    ("staging.int_ad_stats_ad__unioned", "TABLE"),
-    ("staging.int_ad_stats_ad_group__unioned", "TABLE"),
-    ("staging.int_ad_platforms__unioned", "VIEW"),
-)
-# The relkind of pg_class for each kind: DROP TABLE and DROP VIEW fail on a relation of the other
-# kind, so a relation of the name and of another kind, which a person made, stays.
-RELKINDS = {"TABLE": "r", "VIEW": "v"}
-# The relkind of each name of LEFTOVERS, or NULL when the warehouse has no such relation.
-KINDS = (
-    "SELECT name, (SELECT c.relkind::text FROM pg_catalog.pg_class AS c "
-    "WHERE c.oid = to_regclass(name)) FROM unnest(%s::text[]) AS name"
 )
 
 Connect = Callable[..., Any]
@@ -348,36 +321,6 @@ def build_ops(state: State, run: Run, log: Callable[[str], None]) -> None:
         )
 
 
-def drop_statement(name: str, kind: str) -> str:
-    """The statement that drops a relation of LEFTOVERS: without CASCADE, so that a view of a
-    deployment over it, and the relation with it, stay."""
-    return f"DROP {kind} IF EXISTS {name}"
-
-
-def drop_leftovers(connection: Any, log: Callable[[str], None]) -> None:
-    """Drop each relation of LEFTOVERS that the warehouse holds with its kind, one line for each,
-    and a warning for one that does not go, such as one that a view depends on or that a reader
-    holds for longer than the lock_timeout of transformer."""
-    with connection.cursor() as cursor:
-        cursor.execute(KINDS, ([name for name, _ in LEFTOVERS],))
-        found = dict(cursor.fetchall())
-        for name, kind in LEFTOVERS:
-            if found.get(name) != RELKINDS[kind]:
-                continue
-            try:
-                cursor.execute(drop_statement(name, kind))
-            except Exception as error:  # any failure of psycopg2 is one line
-                log(
-                    f"warning: cannot drop the {kind.lower()} {name} of an earlier release, which "
-                    f"no model builds or reads, so it stays: {first_line(error)}"
-                )
-            else:
-                log(
-                    f"dropped the {kind.lower()} {name} of an earlier release, which no model "
-                    "builds or reads"
-                )
-
-
 def main(
     argv: Sequence[str],
     environ: Mapping[str, str] = os.environ,
@@ -430,14 +373,6 @@ def main(
             )
             return result.returncode if result.returncode > 0 else 1
         build_ops(state, run, log)
-        try:
-            drop_leftovers(connection, log)
-        except Exception as error:
-            # The views are built: what is left of an earlier release waits for the next start.
-            log(
-                "warning: cannot read which relations of earlier releases are left: "
-                f"{first_line(error)}"
-            )
         if state.other_currency:
             # A line to read, not a failure: the stack starts, and the loads of the rates close
             # the days.

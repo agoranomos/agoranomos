@@ -227,8 +227,8 @@ def main(argv: list[str]) -> int:
             print(error, file=sys.stderr)
             return 1
         errors = check_site(site, own_host_of(root))
-    for error in errors:
-        print(f"site/{error}", file=sys.stderr)
+    for problem in errors:
+        print(f"site/{problem}", file=sys.stderr)
     return 1 if errors else 0
 
 

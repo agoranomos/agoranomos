@@ -43,9 +43,7 @@ its own _dlt_load_id and records the window of each account in _agoranomos_loads
 and the staging models read, of the loads that the run of the transform pinned, the lists of the
 newest load of each account, and, for each account and day, the rows of the newest load whose
 window covers the day, so the days of a window are replaced whole, empty or not (ADR-0038,
-ADR-0046). A dataset that a release before v0.5 loaded has no
-_agoranomos_loads, so the next load of each account takes its usual window, the history follows,
-and the rows of the earlier loads stay unread.
+ADR-0046).
 
 The last day that the core accepted for an account is the end of its newest accepted load in
 core.loads, which loader may read (ADR-0038). While the core has accepted no load of the account,
@@ -641,7 +639,8 @@ class Answer:
     def char(self) -> str:
         """The next character of the answer that is not white space, left unread."""
         while True:
-            self.at = SPACE.match(self.text, self.at).end()
+            # SPACE matches the empty string too, so match never gives None here.
+            self.at = SPACE.match(self.text, self.at).end()  # type: ignore[union-attr]
             if self.at < len(self.text):
                 return self.text[self.at]
             self.more()
@@ -667,7 +666,8 @@ class Answer:
         closes it, counted outside strings."""
         depth, offset = 0, 0
         while True:
-            end = PLAIN.match(self.text, self.at + offset).end()
+            # PLAIN matches the empty string too, so match never gives None here.
+            end = PLAIN.match(self.text, self.at + offset).end()  # type: ignore[union-attr]
             offset = end - self.at
             if end == len(self.text) or self.text[end] == '"':
                 # The piece ends, or ends a string short: read on from there.
@@ -709,7 +709,8 @@ class Answer:
                 if self.take(",]") == "]":
                     break
         while True:
-            self.at = SPACE.match(self.text, self.at).end()
+            # SPACE matches the empty string too, so match never gives None here.
+            self.at = SPACE.match(self.text, self.at).end()  # type: ignore[union-attr]
             if self.at < len(self.text):
                 raise BrokenAnswer("the answer goes on after its array")
             piece = next(self.pieces, None)
@@ -1107,8 +1108,8 @@ def load(
         # watermark, the last day of the usual window of an account.
         if portion is None:
             remember(cache, cached, read)
-    for table, rows in sorted(counts.items()):
-        log.info("Loaded %d rows into %s.%s, as of %s", rows, DATASET, table, now.isoformat())
+    for table, count in sorted(counts.items()):
+        log.info("Loaded %d rows into %s.%s, as of %s", count, DATASET, table, now.isoformat())
     log.info("%d requests to the Google Ads API for %d accounts", api.requests, len(wanted))
     if failed:
         raise AccountsFailed(failure_line(failed, len(read)), len(read))
@@ -1168,10 +1169,10 @@ def load_intraday(now: datetime, extensions: Path = EXTENSIONS) -> dict[str, int
             ]
             run(pipeline, resources)
             counts = row_counts(pipeline)
-    for table, rows in sorted(counts.items()):
+    for table, count in sorted(counts.items()):
         log.info(
             "Loaded %d rows of the current day into %s.%s, as of %s",
-            rows,
+            count,
             DATASET,
             table,
             now.isoformat(),

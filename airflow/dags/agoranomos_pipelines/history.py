@@ -494,7 +494,7 @@ def waiting(pipeline, source: str) -> int:
                 "AND p.account_id = j.account_id)"
             )
     except DatabaseUndefinedRelation:
-        # A dataset of a release before v0.5, without the journal: no load of it is pinned.
+        # A dataset without the journal: no load of it is pinned.
         return 0
     return int(rows[0][0]) if rows else 0
 

@@ -1,9 +1,12 @@
 """Stack tests of the metrics of the marts in Metabase and of their terms in the glossary
 (metabase/metrics.py, ADR-0034): the API of Metabase is not versioned, so after an upgrade the
-metrics must still exist, compute the ratios that the marts give in SQL, and keep their terms."""
+metrics must still exist, compute the ratios that the marts give in SQL, and keep their terms. The
+view marts.metric_definitions (ADR-0043) gives the same metrics to SQL: each of its rows names a
+metric of Metabase, and its formula gives the number of that metric."""
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 
 import pytest
@@ -63,6 +66,35 @@ def test_the_metrics_of_each_level_compute_the_ratios_of_its_mart(
         assert answer.get("status") == "completed", (name, answer.get("error"))
         [[value]] = answer["data"]["rows"]
         assert abs(Decimal(str(value)) - Decimal(expected)) <= TOLERANCE, (name, value, expected)
+
+
+def test_each_definition_in_the_warehouse_is_a_metric_of_metabase_and_gives_its_number(
+    env, metabase_url, session
+):
+    # One source, the YAML of dbt, makes the metrics of Metabase (metrics.py) and the rows of the
+    # view (dbt/macros/metric_definitions.sql), each by its own copy of the rules: the names, the
+    # descriptions and the formulas must agree, so that an agent and Metabase give one number.
+    found = metrics_of(metabase_url, session)
+    rows = json.loads(
+        warehouse_output(env, "SELECT json_agg(d) FROM marts.metric_definitions AS d")
+    )
+    assert sorted(row["metabase_metric_name"] for row in rows) == sorted(found)
+    for row in rows:
+        name = row["metabase_metric_name"]
+        metric = found[name]
+        assert metric["description"] == f"{row['metric_scope']} {row['description']}", name
+        assert name == f"{row['display_name']} ({row['metric_level']})", name
+        assert row["excludes_partial_days"] is (row["mart"] == "ad_stats_campaign_daily"), name
+        wanted = warehouse_output(
+            env,
+            f"SELECT round({row['sql_formula']}, 6) FROM marts.{row['mart']}",  # noqa: S608 (rows of the view of the base package)
+        )
+        value = value_of(metabase_url, session, metric)
+        assert (value is None) is (wanted == ""), (name, value, wanted)
+        if value is not None:
+            assert abs(value - Decimal(wanted)) <= TOLERANCE, (name, value, wanted)
+    # The six KPIs of each level and the three of the primary actions of the campaigns.
+    assert len(rows) == len(RATIOS) * len(LEVELS) + 3
 
 
 def value_of(metabase_url, session, metric, platform=None):

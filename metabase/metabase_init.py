@@ -184,12 +184,17 @@ class Config:
 
 
 class WarehouseAddress(Protocol):
-    """Where the warehouse is: what a connection of Metabase must point at to be the warehouse."""
+    """Where the warehouse is: what a connection of Metabase must point at to be the warehouse.
+    Read-only, as the frozen Config of each job holds it."""
 
-    warehouse_host: str
-    warehouse_port: int
-    warehouse_db: str
-    warehouse_user: str
+    @property
+    def warehouse_host(self) -> str: ...
+    @property
+    def warehouse_port(self) -> int: ...
+    @property
+    def warehouse_db(self) -> str: ...
+    @property
+    def warehouse_user(self) -> str: ...
 
 
 class ApiClient:

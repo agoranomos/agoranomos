@@ -43,12 +43,15 @@ GROUPS: tuple[tuple[str, ...], ...] = (
         "test_ai_servers.py",
         "test_backup_before_a_migration.py",
     ),
-    # 2: the partial day, GA4, the retention and the backups.
+    # 2: the partial day, GA4, Google Ads, the retention and the backups.
     (
         "test_partial_day.py",  # 39, and 29 to 37
         # Two loads and two runs of the transform, as test_demo_intraday.py: about 14 minutes by
         # that file, not measured yet (C6c of #226, 23 November 2026).
         "test_ga4.py",
+        # A load through the real dlt and a run of the transform, as test_meta_ads.py: about 8
+        # minutes by that file, not measured in CI yet (#530, 15 December 2026).
+        "test_google_ads.py",
         "test_backup.py",
         "test_backup_roundtrip.py",
         "test_celery.py",
@@ -59,19 +62,26 @@ GROUPS: tuple[tuple[str, ...], ...] = (
         "test_metabase.py",
         "test_retention.py",
     ),
-    # 3: the facts of the core, the loads of the demo, a missed load and the metadata.
+    # 3: the facts of the core, the loads of the demo, a missed load, the metadata and the rollback
+    # of a load.
     (
         "test_core_facts.py",  # 24, and 19 to 27
         "test_demo_load.py",  # 13, and 8 to 9
         "test_dbt_metadata.py",  # 10, and 6 to 8
         "test_advertising.py",
         "test_ai_access.py",
+        # Only with AGORANOMOS_AI_LEVELS=1, which the job with another AI setting sets, and so no
+        # time here: it skips in the jobs of the parts.
+        "test_ai_levels.py",
         "test_marts_init.py",
         "test_metabase_metadata.py",
         # A load and a run of the transform, as test_restatements.py: about 8 minutes by that
         # file, not measured yet (24 November 2026).
         "test_missed_load.py",
         "test_ops.py",
+        # A load and a run of the transform, as test_restatements.py, and two rollbacks of a few
+        # seconds: about 8 minutes by that file, not measured yet (13 December 2026).
+        "test_rollback.py",
     ),
     # 4: the transform, TikTok, the short cycles of Meta and of TikTok, the alerts and the image.
     (
@@ -94,9 +104,13 @@ GROUPS: tuple[tuple[str, ...], ...] = (
         "test_variants.py",
         "test_warehouse_settings.py",
     ),
-    # 5: the cleanup of the raw layer, the databases and the proxy.
+    # 5: the cleanup of the raw layer, the sources of the rates, the databases and the proxy.
     (
         "test_raw_cleanup.py",  # 59, and 36 to 45
+        # The first loads of the three sources of the rates through the real dlt and a run of the
+        # transform: about 8 minutes by test_meta_ads.py, not measured in CI yet (#530, 15
+        # December 2026).
+        "test_rate_sources.py",
         "test_databases.py",
         "test_profile.py",
         "test_server.py",

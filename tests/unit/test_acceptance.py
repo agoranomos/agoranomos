@@ -88,7 +88,7 @@ def dag_timeouts() -> dict[str, timedelta]:
                 assert isinstance(call, ast.Call)
                 assert ast.unparse(call.func) == "timedelta"
                 found[path.stem] = timedelta(
-                    **{k.arg: ast.literal_eval(k.value) for k in call.keywords}
+                    **{str(k.arg): ast.literal_eval(k.value) for k in call.keywords}
                 )
     return found
 
