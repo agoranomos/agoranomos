@@ -1,4 +1,4 @@
-"""Fixtures for the unit tests of ./agoranomos.
+"""Fixtures for the unit tests: cli for those of ./agoranomos, and sqlite_db.
 
 The cli fixture copies the script and .env.example into a temporary checkout whose path contains a
 space, and puts stand-ins for docker, ss, netstat, lsof and df first on PATH. The stand-ins answer
@@ -22,6 +22,9 @@ up asks whether the warehouse holds data: t, the default, or f, and FAKE_DAG_RUN
 FAKE_DAG_RUNS_EXIT for the SQL with which update asks Airflow for its DAG runs. Cli.stub replaces a
 stand-in, or adds a tool, for one test, and Cli.path_without gives the PATH of a machine that lacks
 a tool, such as docker or curl.
+
+The sqlite_db fixture is an in-memory SQLite database for a test that runs the SQL of the code as
+it is; it closes at teardown.
 """
 
 from __future__ import annotations
