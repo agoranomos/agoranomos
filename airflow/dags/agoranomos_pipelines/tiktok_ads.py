@@ -104,7 +104,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
-from typing import TextIO
+from typing import Any, TextIO
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import dlt
@@ -784,7 +784,8 @@ def written_report(
                 api, advertiser_id, table, days, file, lists, ("campaign_ids", group), level
             )
         return
-    if api.cut and ids is None and level.ids is not None:
+    # A level has the filter of its IDs and the list that holds them together, or neither.
+    if api.cut and ids is None and level.ids is not None and level.entities is not None:
         file.seek(start)
         file.truncate()
         found = list_ids(lists[level.entities], level.dimension)
@@ -1069,7 +1070,7 @@ def load(
                     )
                 )
         loaded_at = datetime.now(UTC)
-        record = [
+        record: list[dict[str, Any]] = [
             {
                 "account_id": advertiser_id,
                 "as_of": yesterday(now, str(item.advertiser["timezone"])) + timedelta(days=1),
@@ -1103,8 +1104,8 @@ def load(
         counts = row_counts(pipeline)
         if portion is None:
             remember(cache, cached, read)
-    for table, rows in sorted(counts.items()):
-        log.info("Loaded %d rows into %s.%s, as of %s", rows, DATASET, table, now.isoformat())
+    for table, count in sorted(counts.items()):
+        log.info("Loaded %d rows into %s.%s, as of %s", count, DATASET, table, now.isoformat())
     log.info("%d calls to the TikTok API for %d advertisers", api.requests, len(wanted))
     if failed:
         raise AdvertisersFailed(failure_line(failed, len(read)), len(read))
@@ -1182,10 +1183,10 @@ def load_intraday(
             ]
             run(pipeline, resources)
             counts = row_counts(pipeline)
-    for table, rows in sorted(counts.items()):
+    for table, count in sorted(counts.items()):
         log.info(
             "Loaded %d rows of the current day into %s.%s, as of %s",
-            rows,
+            count,
             DATASET,
             table,
             now.isoformat(),

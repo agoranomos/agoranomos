@@ -853,7 +853,7 @@ def filters_of(question: Mapping[str, Any]) -> tuple[str, ...]:
     """The filters of a question: its own, as the card of today has, or else those of its mart,
     and the time grouping when it groups by it."""
     mart = question.get("mart")
-    names = question.get("filters", MART_FILTERS.get(mart, ()))
+    names = question.get("filters", MART_FILTERS.get(mart or "", ()))
     if "{{unit}}" in question["query"]:
         names = ("period", "unit", *names[1:])
     return names

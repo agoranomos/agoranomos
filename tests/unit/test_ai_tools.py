@@ -104,7 +104,9 @@ def render(statement: str, values: dict[str, str]) -> str:
         if piece == "else":
             frames[-1] = [not frames[-1][1], True]
             continue
-        name, word = CHOICE.fullmatch(piece).groups()
+        choice = CHOICE.fullmatch(piece)
+        assert choice, piece
+        name, word = choice.groups()
         hit = values[name] == word
         if piece.startswith("if "):
             frames.append([hit, hit])
@@ -139,7 +141,9 @@ def items(text: str) -> list[str]:
 
 def name_of(item: str) -> str:
     """The name of an item of a select list: its alias, or the column itself."""
-    return re.search(r"(\w+)$", item).group(1)
+    named = re.search(r"(\w+)$", item)
+    assert named, item
+    return named.group(1)
 
 
 def dimension_of(sql: str) -> tuple[list[str], list[str]]:

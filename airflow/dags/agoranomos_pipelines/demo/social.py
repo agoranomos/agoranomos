@@ -9,7 +9,8 @@ sets and the ads are listed like the campaigns (ADR-0034)."""
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from agoranomos_pipelines.demo import world
@@ -46,7 +47,8 @@ def child_status(campaign: world.Campaign, day: date) -> str:
 
 def ad_accounts(now: datetime) -> Iterator[dict[str, object]]:
     for account in accounts():
-        offset = now.astimezone(ZoneInfo(account.time_zone)).utcoffset()
+        # An aware datetime always has an offset; the or gives mypy a timedelta.
+        offset = now.astimezone(ZoneInfo(account.time_zone)).utcoffset() or timedelta(0)
         yield {
             "id": f"act_{account.account_id}",
             "account_id": account.account_id,
@@ -175,7 +177,8 @@ def insights(now, first=None, skip=frozenset(), level="campaign") -> Iterator[di
     name_day = as_of(now)
     for account, campaign, day, final, days_old in world.observed(PLATFORM, now, first, skip):
         numbers, converting = measured(campaign, final, days_old)
-        found = [({"campaign_name": campaign.name_at(name_day)}, numbers)]
+        # The names and numbers of each row of the level, with the ad set of an ad set.
+        found: list[tuple[Any, ...]] = [({"campaign_name": campaign.name_at(name_day)}, numbers)]
         if level != "campaign":
             groups = world.ad_groups_of(campaign)
             found = [

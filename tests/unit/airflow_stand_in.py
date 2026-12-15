@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import sys
 import types
+from typing import Any
 
 
 class Node:
@@ -40,7 +41,8 @@ def stand_in_sdk(made: dict, context: dict) -> dict[str, types.ModuleType]:
     """The modules of airflow.sdk that the DAG files and the modules of the package import. Each
     task goes into made["tasks"] by its ID, the arguments of the DAG into made["dag"], and each
     secret that a task masks into made["masked"]; get_current_context gives context."""
-    sdk = types.ModuleType("airflow.sdk")
+    # Any: the stand-ins are modules whose attributes are set here, which mypy cannot follow.
+    sdk: Any = types.ModuleType("airflow.sdk")
 
     class Asset:
         def __init__(self, uri):
@@ -59,7 +61,7 @@ def stand_in_sdk(made: dict, context: dict) -> dict[str, types.ModuleType]:
             arguments["task_id"], StandInTask(function, "short_circuit", arguments)
         )
 
-    task.short_circuit = short_circuit
+    task.short_circuit = short_circuit  # type: ignore[attr-defined]  # as @task.short_circuit
     sdk.task = task
 
     def dag(**arguments):
@@ -77,7 +79,7 @@ def stand_in_sdk(made: dict, context: dict) -> dict[str, types.ModuleType]:
     sdk.Param = lambda default, **schema: default
     sdk.Variable = types.SimpleNamespace(name="Variable")
     sdk.get_current_context = lambda: context
-    exceptions = types.ModuleType("airflow.sdk.exceptions")
+    exceptions: Any = types.ModuleType("airflow.sdk.exceptions")
 
     class AirflowFailException(Exception):
         pass
@@ -87,7 +89,7 @@ def stand_in_sdk(made: dict, context: dict) -> dict[str, types.ModuleType]:
 
     exceptions.AirflowFailException = AirflowFailException
     exceptions.AirflowSkipException = AirflowSkipException
-    log = types.ModuleType("airflow.sdk.log")
+    log: Any = types.ModuleType("airflow.sdk.log")
     log.mask_secret = made["masked"].append
     return {
         "airflow": types.ModuleType("airflow"),

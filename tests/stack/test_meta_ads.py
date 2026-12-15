@@ -32,6 +32,7 @@ a stand-in of low entropy.
 import json
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from airflow_api import is_busy, trigger, unpause, wait_for_dag, wait_for_run
@@ -84,7 +85,7 @@ TOKEN = "stand-in-token-of-the-meta-stack-test"
 # insights of ads name, as the lists of Meta refuse DELETED in effective_status and return no
 # deleted object (the stand S6, November 2026).
 CAMPAIGNS = (("120200000000101", "Boots", "ACTIVE"), ("120200000000102", "Socks", "ARCHIVED"))
-AD_SETS = (("120200000000201", "120200000000101", "Boots, men"),)
+AD_SETS: tuple[tuple[str, str, str], ...] = (("120200000000201", "120200000000101", "Boots, men"),)
 AD_SETS += (("120200000000202", "120200000000102", "Socks, all"),)
 LISTED_ADS = (
     ("120200000000301", "120200000000201", "120200000000101", "Boots, red", "ACTIVE"),
@@ -280,7 +281,7 @@ def answers() -> dict:
                 }
             )
         impressions, clicks, spend = TOTALS[account_id]
-        insights = {
+        insights: dict[str, list[dict[str, Any]]] = {
             "account": [
                 {
                     "account_id": account_id,
