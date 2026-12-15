@@ -31,4 +31,4 @@ soupsieve==4.1.4
 # pip, which the constraints leave open: pip 26.2.2 of the base image carries copies of msgpack
 # 1.1.2 (CVE-2026-114613, GHSA-6v7p-g79w-8964) and urllib3 2.7.0 (CVE-2026-97687, CVE-2026-97689),
 # and pip 26.3 those with the fixes.
-pip==26.3
+pip==26.3.1

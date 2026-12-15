@@ -4563,6 +4563,93 @@ def test_restore_leaves_standard_input_alone_but_for_the_copy_of_a_dump(cli, tmp
     assert dumps == ["a dump of warehouse", "a dump of airflow", "a dump of metabase"]
 
 
+# The registry of the content of Metabase in a backup (ADR-0018), and the call that puts it back
+# into the volume metabase-content, as the user of the setup jobs.
+REGISTRY_COPY = '{"format": 1, "items": {}}\n'
+REGISTRY_RESTORE = "compose run --rm --no-deps -T --entrypoint sh metabase-init -c "
+
+
+def test_restore_puts_back_the_registry_of_the_content_after_the_database_of_metabase(
+    cli, tmp_path
+):
+    ready_to_restore(cli)
+    (cli.root / "backups" / BACKUP / "metabase-content.json").write_text(
+        REGISTRY_COPY, encoding="utf-8"
+    )
+    result = cli.run(
+        "restore",
+        BACKUP,
+        "--yes",
+        FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS),
+        FAKE_READ_STDIN="1",
+        **QUICK,
+    )
+    assert result.returncode == 0, result.stderr
+    order = calls_in_order(
+        cli,
+        "compose exec -T platform-db pg_restore",
+        REGISTRY_RESTORE,
+        "compose up --detach --remove-orphans",
+    )
+    assert order == sorted(order)
+    [call] = [call for call in cli.docker_calls() if call.startswith(REGISTRY_RESTORE)]
+    assert "/var/tmp/agoranomos-content.json" in call  # noqa: S108 (the volume of the jobs)
+    assert "umask 022" in call
+    received = [got for call, got in cli.stdin_reads() if "agoranomos-content.json" in call]
+    assert received == [REGISTRY_COPY.strip()]
+    assert f"Restored the registry of the content of Metabase from {BACKUP}." in result.stdout
+
+
+def test_restore_without_metabase_leaves_the_registry_alone(cli, tmp_path):
+    ready_to_restore(cli)
+    (cli.root / "backups" / BACKUP / "metabase-content.json").write_text(
+        REGISTRY_COPY, encoding="utf-8"
+    )
+    result = cli.run(
+        "restore",
+        BACKUP,
+        "--only",
+        "warehouse,airflow",
+        "--yes",
+        FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS),
+        **QUICK,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not any(call.startswith(REGISTRY_RESTORE) for call in cli.docker_calls())
+    assert "registry" not in result.stderr
+
+
+def test_a_backup_without_the_registry_restores_with_a_warning(cli, tmp_path):
+    ready_to_restore(cli)
+    result = cli.run(
+        "restore", BACKUP, "--yes", FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS), **QUICK
+    )
+    assert result.returncode == 0, result.stderr
+    assert not any(call.startswith(REGISTRY_RESTORE) for call in cli.docker_calls())
+    assert "holds no registry of the content of Metabase" in result.stderr
+    assert "the registry stays as it is" in result.stderr
+
+
+def test_a_registry_that_cannot_be_put_back_is_a_warning_and_the_stack_starts(cli, tmp_path):
+    ready_to_restore(cli)
+    (cli.root / "backups" / BACKUP / "metabase-content.json").write_text(
+        REGISTRY_COPY, encoding="utf-8"
+    )
+    result = cli.run(
+        "restore",
+        BACKUP,
+        "--yes",
+        FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS),
+        FAKE_RUN_FAIL="metabase-init",
+        **QUICK,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "could not put back the registry of the content of Metabase" in result.stderr
+    assert any(
+        call.startswith("compose up --detach --remove-orphans") for call in cli.docker_calls()
+    )
+
+
 def test_a_backup_that_fails_its_check_in_the_service_changes_nothing(cli, tmp_path):
     ready_to_restore(cli)
     set_env(cli, COMPOSE_PROFILES="core,demo,ops")
@@ -6465,14 +6552,15 @@ def psql_sql(cli):
         ("", list(MIGRATIONS)),
         (APPLIED_TWO, ["0003_add_a_column"]),
     ],
-    ids=["a warehouse of v0.4.x", "one waits"],
+    ids=["none applied", "one waits"],
 )
 def test_up_takes_a_backup_before_db_init_applies_the_migrations_that_wait(
     cli, tmp_path, ops, rows, waiting
 ):
-    # A warehouse of v0.4.x has no core.schema_migrations, so every migration of the checkout
-    # waits. The backup is taken as ./agoranomos backup takes it: in the running backup service of
-    # the ops profile, or in a container of its own; and before the stack, with db-init, starts.
+    # A warehouse without core.schema_migrations has applied none, so every migration of the
+    # checkout waits. The backup is taken as ./agoranomos backup takes it: in the running backup
+    # service of the ops profile, or in a container of its own; and before the stack, with
+    # db-init, starts.
     if ops:
         ops_env(cli)
         fake = the_running_service(cli, tmp_path)

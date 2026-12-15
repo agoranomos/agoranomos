@@ -1195,7 +1195,8 @@ def test_the_exchange_posts_the_code_once_as_json_and_returns_the_token(api_modu
         ({"code": 40002, "message": f"auth_code {CODE} is invalid"}, "refused the exchange"),
         ({"code": 0, "message": "OK", "data": {}}, "without a token"),
         ({"code": 0, "data": {"access_token": "a token with spaces"}}, "cannot hold"),
-        (HTTPError("u", 502, "Bad Gateway", None, None), "answered 502"),
+        # urllib takes None for the headers of an error, which its stubs do not say.
+        (HTTPError("u", 502, "Bad Gateway", None, None), "answered 502"),  # type: ignore[arg-type]
         (URLError(f"no route for {SECRET}"), "could not reach"),
     ],
 )

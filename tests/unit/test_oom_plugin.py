@@ -110,7 +110,7 @@ def yama_file(folder: Path, content: str | object | None) -> Path:
     if content is UNREADABLE:
         path.mkdir()
     elif content is not ABSENT:
-        path.write_text(content, encoding="ascii")
+        path.write_text(str(content), encoding="ascii")
     return path
 
 

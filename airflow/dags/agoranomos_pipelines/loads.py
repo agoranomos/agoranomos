@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import date
+from typing import Any
 
 import dlt
 from dlt.destinations.exceptions import DatabaseUndefinedRelation
@@ -76,12 +77,9 @@ TEXT, DATE, TIMESTAMP = {"data_type": "text"}, {"data_type": "date"}, {"data_typ
 # it, takes window. A load of the kind window or history is whole, as it takes whole days; one of
 # the kind intraday takes days still in progress, so no watermark counts it. A load is
 # whole once _dlt_loads has its row with status 0, which dlt writes after the last table of the
-# load. The journal of the releases before v0.5, _agoranomos_reloads, went with their merges: a
-# dataset that holds it was loaded in their shape (OLD_JOURNAL). dlt writes a timestamp as a
-# timestamp with time zone in PostgreSQL.
+# load. dlt writes a timestamp as a timestamp with time zone in PostgreSQL.
 LOADS = "_agoranomos_loads"
-OLD_JOURNAL = "_agoranomos_reloads"
-LOAD_HINTS = {
+LOAD_HINTS: dict[str, Any] = {
     "write_disposition": APPEND,
     "columns": {
         "account_id": TEXT,
@@ -121,7 +119,7 @@ def own(hints: dict) -> dict:
     return copied
 
 
-def or_marker(rows: Iterable[dict[str, object]]) -> Iterator[object]:
+def or_marker(rows: Iterable[Mapping[str, object]]) -> Iterator[object]:
     """The rows of a fact table in its windows, or, when they hold none, the marker with which dlt
     still makes the table with its columns and inserts nothing (dlt 1.32.0). A window without a row
     needs no row to replace its days: the journal holds the window, and a day that the newest load

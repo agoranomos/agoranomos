@@ -976,7 +976,7 @@ def test_migrations_summary_counts_only_the_rows_of_the_migrations(shell, tmp_pa
 @pytest.mark.parametrize(
     ("rows", "expected"),
     [
-        # A warehouse of v0.4.x, or a new one: no table, no row, and every migration waits.
+        # A new warehouse: no table, no row, and every migration waits.
         ("", "0|3|0001_first, 0002_second, 0003_third|0001_first 0002_second 0003_third|"),
         (
             "0001_first\x1f2026-11-03 10:15 UTC",

@@ -189,7 +189,8 @@ class SchedulerChildren:
         import multiprocessing
 
         target = getattr(multiprocessing.current_process(), "_target", None)
-        rank = CHILD_RANKS.get(getattr(target, "__name__", ""))
+        name = getattr(target, "__name__", "")
+        rank = CHILD_RANKS.get(name)
         if rank is None:
             return
         try:
@@ -200,7 +201,7 @@ class SchedulerChildren:
                 "%s could not be written in %s (%s): at the memory limit, the kernel may stop the "
                 "scheduler before this process",
                 OOM_SCORE_ADJ,
-                target.__name__,
+                name,
                 error,
             )
 

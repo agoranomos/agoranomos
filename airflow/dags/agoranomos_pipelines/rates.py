@@ -189,8 +189,8 @@ def waiting_sql(code: str, journal: str | None, loads: str | None) -> str:
 
 def waiting(pipeline, code: str) -> int:
     """How many loads of the history of the source of a pipeline wait for the core, as loader,
-    which reads its journal and core.loads (waiting_sql). A dataset without a whole load, or of a
-    release before v0.5 without the journal, has none waiting in raw."""
+    which reads its journal and core.loads (waiting_sql). A dataset without a whole load, or
+    without the journal, has none waiting in raw."""
     from dlt.destinations.exceptions import DatabaseUndefinedRelation
 
     from agoranomos_pipelines.loads import LOADS, has_loads

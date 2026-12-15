@@ -581,10 +581,11 @@ JOB_MOUNTS = {
     (os.path.join(extensions_folder(), "metadata"), "/opt/agoranomos/extensions/metadata"),
 }
 # The one mount of these jobs that they write: the registry of the content of the package in
-# Metabase (ADR-0018), which test_only_the_setup_jobs_hold_the_registry_of_the_content checks.
+# Metabase (ADR-0018), which
+# test_only_the_setup_jobs_write_the_registry_of_the_content_and_the_backups_read_it checks.
 REGISTRY_FOLDER = "/var/tmp"  # noqa: S108 (a named volume of the jobs, not a folder of the host)
 REGISTRY_MOUNT = ("metabase-content", REGISTRY_FOLDER)
-REGISTRY = f"{REGISTRY_FOLDER}/agoranomos-content.json"
+REGISTRY_FILE = "agoranomos-content.json"
 
 
 def job_mounts(service: dict[str, Any]) -> set[tuple[str, str]]:
@@ -738,10 +739,17 @@ def test_the_dag_processor_and_the_tasks_start_after_the_manifest(variant):
         assert condition == "service_completed_successfully", name
 
 
+# Where the backup service reads the registry, to copy it into each backup: a folder of mode 1777
+# in the image of PostgreSQL, which keeps the volume open to the jobs when this service mounts it
+# first (compose.yaml).
+BACKUP_REGISTRY_FOLDER = "/run/lock"
+
+
 @pytest.mark.parametrize("variant", VARIANTS)
-def test_only_the_setup_jobs_hold_the_registry_of_the_content(variant):
+def test_only_the_setup_jobs_write_the_registry_of_the_content_and_the_backups_read_it(variant):
     # The registry says which items of Metabase are the package's (ADR-0018): no Airflow
-    # service, which runs the code of the DAGs of the extensions folder, mounts it.
+    # service, which runs the code of the DAGs of the extensions folder, mounts it, and the backup
+    # service reads it, to copy it into each backup.
     services = rendered(variant)
     holders = {
         (name, mount["target"], bool(mount.get("read_only")))
@@ -749,14 +757,17 @@ def test_only_the_setup_jobs_hold_the_registry_of_the_content(variant):
         for mount in service.get("volumes") or []
         if mount.get("source") == "metabase-content"
     }
-    expected = {("metabase-init", REGISTRY_FOLDER, False)}
+    expected = {
+        ("metabase-init", REGISTRY_FOLDER, False),
+        ("backup", BACKUP_REGISTRY_FOLDER, True),
+    }
     if "demo-init" in services:
         expected.add(("demo-init", REGISTRY_FOLDER, False))
     assert holders == expected
-    for name in {holder[0] for holder in holders}:
+    for name, folder, _ in holders:
         # The environment holds secrets: only the path, which is none, reaches the assertion.
         path = services[name]["environment"].get("CONTENT_REGISTRY")
-        assert path == REGISTRY, name
+        assert path == f"{folder}/{REGISTRY_FILE}", name
 
 
 # Metabase 0.63 and 0.64 have these on by default, and compose.yaml sets each with an environment
@@ -1035,6 +1046,7 @@ def test_the_backup_service_has_only_what_its_job_needs(variant):
         ("/opt/agoranomos/extensions", True),
         ("/backups", False),
         ("/var/tmp", False),  # noqa: S108 (the named volume backup-status, not a folder of the host)
+        (BACKUP_REGISTRY_FOLDER, True),
     }
     # The probe reads one small file, so it runs every minute: ./agoranomos up sees a service
     # whose last good backup is too old about a minute after the start period.
