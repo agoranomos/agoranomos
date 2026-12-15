@@ -171,14 +171,19 @@ class Cycle:
     life: int
     offset: int
 
-    def round_of(self, n: int) -> Campaign:
+    def days_of(self, n: int) -> tuple[date, date]:
+        """The first and the last day of the round n."""
         start = EPOCH + timedelta(days=self.offset + n * self.period)
+        return start, start + timedelta(days=self.life - 1)
+
+    def round_of(self, n: int) -> Campaign:
+        start, end = self.days_of(n)
         return replace(
             self.template,
             campaign_id=str(int(self.template.campaign_id) + n),
             names=Fixed(f"{self.template.names.at(start)} #{n}"),
             start=start,
-            end=start + timedelta(days=self.life - 1),
+            end=end,
             template_id=self.template.campaign_id,
         )
 
@@ -186,11 +191,11 @@ class Cycle:
         """The campaigns of the rounds that run on any day from first to last."""
         n = max(0, ((first - EPOCH).days - self.offset - self.life) // self.period)
         while True:
-            campaign = self.round_of(n)
-            if campaign.start > last:
+            start, end = self.days_of(n)
+            if start > last:
                 return
-            if campaign.end >= first:
-                yield campaign
+            if end >= first:
+                yield self.round_of(n)
             n += 1
 
 

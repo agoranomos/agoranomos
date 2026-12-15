@@ -137,7 +137,12 @@ def report_sessions_daily(now, first=None, skip=frozenset()) -> Iterator[dict[st
                     stats = world.final(campaign, day)
                     if stats is None:
                         continue
-                    key = (PLATFORM, prop.account_id, campaign.campaign_id, day.isoformat())
+                    key: tuple[str, ...] = (
+                        PLATFORM,
+                        prop.account_id,
+                        campaign.campaign_id,
+                        day.isoformat(),
+                    )
                     sessions = matured(
                         stats.clicks * pct(85, 95, *key, "s") // 100, days_old, SESSIONS
                     )

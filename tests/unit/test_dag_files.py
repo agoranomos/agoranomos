@@ -14,7 +14,7 @@ LOAD_DAGS = ("agoranomos_demo_history.py", "agoranomos_demo_daily.py")
 
 def imports(path: Path) -> list[tuple[str, list[str]]]:
     """The imports of a file, at any depth, as (module, names): ("x", []) for import x."""
-    found = []
+    found: list[tuple[str, list[str]]] = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             found += [(alias.name, []) for alias in node.names]

@@ -275,7 +275,7 @@ def json_type(value: Any) -> str:
 
 def flatten(record: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     """The fields of a record by path; a list stays a value of its path."""
-    found = {}
+    found: dict[str, Any] = {}
     for key, value in record.items():
         path = f"{prefix}{key}"
         if isinstance(value, dict):

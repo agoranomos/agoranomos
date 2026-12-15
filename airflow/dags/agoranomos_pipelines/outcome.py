@@ -24,6 +24,7 @@ green.
 from __future__ import annotations
 
 import logging
+from typing import Protocol
 
 from airflow.sdk import task
 from airflow.sdk.exceptions import AirflowFailException
@@ -34,7 +35,14 @@ log = logging.getLogger(__name__)
 CHECK = "check_accounts"
 
 
-def line_of(failed: Exception) -> str:
+class LoadFailure(Protocol):
+    """The failure of a connector, such as GoogleAdsError or Ga4Error: an exception that carries
+    loaded, how many accounts the load took."""
+
+    loaded: int
+
+
+def line_of(failed: LoadFailure) -> str:
     """The line of the accounts that failed in a load that took others, for the task of the load
     to return: it succeeds, so that its asset starts the transform for the accounts that it took,
     and check_accounts fails the run with the line. A load that took no account raises
