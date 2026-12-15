@@ -1138,6 +1138,20 @@ def test_up_warns_when_the_site_has_no_trusted_certificate_yet(cli, tmp_path):
     assert "docker compose restart proxy" in result.stderr
 
 
+def test_up_warns_that_it_cannot_check_the_certificate_without_curl(cli, tmp_path):
+    # Without curl, up cannot ask the site: it says so and succeeds, as the stack runs either way.
+    server_env(cli, tls="acme", site="https://bi.example.com")
+    result = cli.run(
+        "up", FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS), PATH=cli.path_without("curl"), **QUICK
+    )
+    assert result.returncode == 0, result.stderr
+    assert (
+        "warning: cannot check the certificate of https://bi.example.com: install curl"
+    ) in result.stderr.splitlines()
+    assert "Checking the certificate" not in result.stdout
+    assert "The stack is up." in result.stdout
+
+
 def test_up_with_the_own_authority_of_caddy_does_not_check_the_certificate(cli, tmp_path):
     server_env(cli)
     cli.stub("curl", 'printf "called\\n" >> "$FAKE_LOG.curl"; exit 60')
@@ -1312,6 +1326,19 @@ def test_preflight_stops_when_docker_is_down(cli):
     result = cli.run("preflight", FAKE_DOCKER_DOWN="1")
     assert result.returncode == 1
     assert "Docker is not running" in result.stderr
+
+
+@pytest.mark.parametrize("command", ["preflight", "up"])
+def test_preflight_stops_when_docker_is_not_installed(cli, command):
+    # No docker on PATH, neither the stand-in nor a real one of the machine that runs the tests.
+    # The test asserts a code that is not 0, not which one, as the codes of the script may change.
+    cli.run("init")
+    result = cli.run(command, PATH=cli.path_without("docker"))
+    assert result.returncode != 0
+    assert (
+        "error: Docker is not installed: see https://docs.docker.com/get-started/get-docker/"
+    ) in result.stderr.splitlines()
+    assert cli.docker_calls() == []
 
 
 def test_preflight_stops_on_too_little_memory(cli):
@@ -5875,6 +5902,27 @@ def test_ai_connect_says_when_the_registration_failed(cli, tmp_path, output, cod
     )
     assert result.returncode == 1
     assert "Registered" not in result.stdout
+
+
+def test_ai_connect_says_why_the_client_is_not_registered(cli, tmp_path):
+    # metabase-init fails and says why on its standard error; the script then names the line above.
+    # The test asserts a code that is not 0, not which one, as the codes of the script may change.
+    cli.run("init")
+    result = cli.run(
+        "ai",
+        "connect",
+        "claude-code",
+        FAKE_PS_FILE=ps_file(tmp_path, METABASE_UP),
+        FAKE_COMPOSE_ERROR="ai-connect: Metabase refused the registration",
+        FAKE_COMPOSE_EXIT="1",
+    )
+    assert result.returncode != 0
+    lines = result.stderr.splitlines()
+    assert lines[-2:] == [
+        "ai-connect: Metabase refused the registration",
+        "error: the client is not registered: the line above says why",
+    ]
+    assert result.stdout == ""
 
 
 def test_ai_clients_lists_the_clients_from_the_database_of_metabase(cli, tmp_path):
