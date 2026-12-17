@@ -1,0 +1,111 @@
+name: Rates
+
+# The smoke test of the three sources of the rates against their real APIs (#531): the ECB, the
+# Bank of Italy and the National Bank of Kazakhstan, which need no key. tests/smoke/test_rates_apis.py
+# asks each for one recent day through the code of the source, airflow/dags/agoranomos_pipelines/,
+# and checks that the answer parses into rows with the expected columns and currencies, so that a
+# change of a public API shows before a load on a deployment fails on it. The unit tests never ask
+# an API: their answers are recorded or written by hand, as the docstring of the test says.
+# The code of the sources imports dlt, which the Airflow image holds and the development
+# environment does not, so the job installs it as airflow/Dockerfile does, without the image:
+# dlt at the pin of airflow/requirements.txt, the dependencies of dlt that the file pins too, and
+# the constraints of the version of Airflow of the base image for the rest, taken from the
+# repository of Airflow on GitHub, as the image holds them, without the lines of the packages that
+# the file pins.
+# It runs every week, as the APIs change without a change of this repository, by hand, and on a
+# pull request that changes the code of the sources, the test, what the job installs or this
+# workflow, so that a pull request shows that the code still reads the real answers. It is not a
+# required check: an API that is down for a day fails it without a fault of the change.
+on:
+  pull_request:
+    paths:
+      - airflow/dags/agoranomos_pipelines/ecb.py
+      - airflow/dags/agoranomos_pipelines/bank_of_italy.py
+      - airflow/dags/agoranomos_pipelines/nbk.py
+      - airflow/requirements.txt
+      - airflow/Dockerfile
+      - tests/smoke/**
+      - .github/workflows/rates.yml
+  schedule:
+    - cron: "17 5 * * 4" # Thursday 05:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  smoke:
+    name: Smoke test of the sources of the rates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # No usage telemetry from dlt, as in the Airflow image.
+      RUNTIME__DLTHUB_TELEMETRY: "false"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+      - run: uv sync --locked
+      - name: Install dlt as the Airflow image does
+        run: |
+          # The version of Airflow and of Python of the base image, from its FROM line.
+          read -r airflow python < <(sed -n \
+            's|^FROM apache/airflow:\([0-9.]*\)-python\([0-9.]*\)@sha256:.*|\1 \2|p' airflow/Dockerfile)
+          test -n "$airflow" && test -n "$python"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/airflow-constraints.txt" \
+            "https://raw.githubusercontent.com/apache/airflow/constraints-$airflow/constraints-$python.txt"
+          # The pins of airflow/requirements.txt win over the constraints, as in airflow/Dockerfile:
+          # the lines of the packages that it pins go out of them.
+          pinned=$(sed -n 's/^\([A-Za-z0-9_.-]*\)\(\[[^]]*\]\)\{0,1\}==.*/\1/p' airflow/requirements.txt \
+            | paste -sd '|' -)
+          test -n "$pinned"
+          grep -v -i -E "^($pinned)==" "$RUNNER_TEMP/airflow-constraints.txt" > "$RUNNER_TEMP/constraints.txt"
+          dlt=$(grep -E '^dlt(\[[^]]*\])?==' airflow/requirements.txt)
+          test -n "$dlt"
+          uv pip install "$dlt" --constraint "$RUNNER_TEMP/constraints.txt" \
+            --constraint airflow/requirements.txt
+          uv pip list
+      - name: Ask the three sources
+        run: uv run --no-sync pytest tests/smoke -v -rP -p no:cacheprovider
+
+  # A failure of a scheduled run reaches no one otherwise: open an issue, or comment on the one that
+  # is still open. This job alone has issues: write, runs the gh command of the runner with the
+  # token of the run, and puts nothing from the run into the issue but the link to it. The same
+  # job is in the other scheduled workflows. A pull request and a run by hand show their failure
+  # themselves, so they open no issue.
+  report:
+    name: Report a failure of the schedule
+    needs: [smoke]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Scheduled run failed: $WORKFLOW"
+          body="The scheduled run of the workflow $WORKFLOW failed: $RUN_URL"
+          # In two steps, so that a failed request stops the job and does not read as no issue.
+          open=$(gh issue list --repo "$REPOSITORY" --state open --limit 100 \
+            --json number,title --jq ".[] | select(.title == \"$title\") | .number")
+          number=$(printf '%s\n' "$open" | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$REPOSITORY" --title "$title" --body "$body"
+          fi

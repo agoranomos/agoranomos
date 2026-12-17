@@ -51,12 +51,12 @@
       "groupName": "zensical"
     },
     {
-      "description": "Update mypy in pyproject.toml and the version that the three mypy hooks install in one pull request (a unit test checks that they are the same).",
+      "description": "Update mypy in pyproject.toml and the version that the four mypy hooks install in one pull request (a unit test checks that they are the same).",
       "matchDepNames": ["mypy"],
       "groupName": "mypy"
     },
     {
-      "description": "Update pytest in pyproject.toml and the version that the three mypy hooks install, for the types of the tests, in one pull request (a unit test checks that they are the same).",
+      "description": "Update pytest in pyproject.toml and the version that the four mypy hooks install, for the types of the tests, in one pull request (a unit test checks that they are the same).",
       "matchDepNames": ["pytest"],
       "groupName": "pytest"
     },
