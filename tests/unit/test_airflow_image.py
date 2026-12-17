@@ -129,7 +129,7 @@ def test_the_image_starts_from_the_pinned_official_image():
     assert re.fullmatch(BASE_IMAGE, images[0]), images[0]
 
 
-# The dependencies of dlt 1.32.0 that the constraints of Airflow 3.4.0 leave open:
+# The dependencies of dlt 1.32.0 that the constraints of Airflow 3.4.1 leave open:
 # airflow/requirements.txt pins them, so that every machine builds the same image.
 DLT_DEPENDENCIES = {"giturlparse", "pathvalidate", "requirements-parser", "semver", "simplejson"}
 # The packages pinned above the constraints of Airflow for a security fix, with the first version
