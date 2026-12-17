@@ -30,14 +30,14 @@ ENV AIRFLOW__COSMOS__ENABLE_CACHE_DBT_LS=False \
 # was built with, and with apache-airflow in the same command, so that pip fails instead of moving
 # Airflow.
 # requirements.txt also pins the dependencies of dlt that the constraints leave open, and pip, which
-# they leave open too. A package pinned above the version of the constraints, for a security fix, has
-# its line taken out of them here with grep -v -e '^<name>==' before the copy goes to pip: dnspython
-# and soupsieve, as of Airflow 3.4.0.
+# they leave open too. A package pinned above the version of the constraints, for a security fix that
+# they lack, needs its line taken out of them: the RUN then writes a copy of the constraints without
+# it, with grep -v -e '^<name>==' "${HOME}/constraints.txt", and passes the copy to pip. No package
+# is pinned so as of Airflow 3.4.1 (December 2026), so pip gets the constraints of the image as
+# they are.
 COPY requirements.txt /tmp/agoranomos/requirements.txt
-RUN grep -v -e '^dnspython==' -e '^soupsieve==' "${HOME}/constraints.txt" \
-        > /tmp/constraints.txt \
-    && pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" \
-        -r /tmp/agoranomos/requirements.txt --constraint /tmp/constraints.txt \
+RUN pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" \
+        -r /tmp/agoranomos/requirements.txt --constraint "${HOME}/constraints.txt" \
     && pip check
 
 # dbt gets a virtual environment of its own: two pins of Airflow's constraints, pathspec and
