@@ -639,7 +639,8 @@ class Answer:
     def char(self) -> str:
         """The next character of the answer that is not white space, left unread."""
         while True:
-            self.at = SPACE.match(self.text, self.at).end()
+            # SPACE matches the empty string too, so match never gives None here.
+            self.at = SPACE.match(self.text, self.at).end()  # type: ignore[union-attr]
             if self.at < len(self.text):
                 return self.text[self.at]
             self.more()
@@ -665,7 +666,8 @@ class Answer:
         closes it, counted outside strings."""
         depth, offset = 0, 0
         while True:
-            end = PLAIN.match(self.text, self.at + offset).end()
+            # PLAIN matches the empty string too, so match never gives None here.
+            end = PLAIN.match(self.text, self.at + offset).end()  # type: ignore[union-attr]
             offset = end - self.at
             if end == len(self.text) or self.text[end] == '"':
                 # The piece ends, or ends a string short: read on from there.
@@ -707,7 +709,8 @@ class Answer:
                 if self.take(",]") == "]":
                     break
         while True:
-            self.at = SPACE.match(self.text, self.at).end()
+            # SPACE matches the empty string too, so match never gives None here.
+            self.at = SPACE.match(self.text, self.at).end()  # type: ignore[union-attr]
             if self.at < len(self.text):
                 raise BrokenAnswer("the answer goes on after its array")
             piece = next(self.pieces, None)
@@ -1105,8 +1108,8 @@ def load(
         # watermark, the last day of the usual window of an account.
         if portion is None:
             remember(cache, cached, read)
-    for table, rows in sorted(counts.items()):
-        log.info("Loaded %d rows into %s.%s, as of %s", rows, DATASET, table, now.isoformat())
+    for table, count in sorted(counts.items()):
+        log.info("Loaded %d rows into %s.%s, as of %s", count, DATASET, table, now.isoformat())
     log.info("%d requests to the Google Ads API for %d accounts", api.requests, len(wanted))
     if failed:
         raise AccountsFailed(failure_line(failed, len(read)), len(read))
@@ -1166,10 +1169,10 @@ def load_intraday(now: datetime, extensions: Path = EXTENSIONS) -> dict[str, int
             ]
             run(pipeline, resources)
             counts = row_counts(pipeline)
-    for table, rows in sorted(counts.items()):
+    for table, count in sorted(counts.items()):
         log.info(
             "Loaded %d rows of the current day into %s.%s, as of %s",
-            rows,
+            count,
             DATASET,
             table,
             now.isoformat(),

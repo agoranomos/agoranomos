@@ -229,8 +229,9 @@ def test_metabase_keeps_the_log_of_its_queries_90_days():
     assert '      MB_AUDIT_MAX_RETENTION_DAYS: "90"' in lines[start:end]
 
 
-def dag_keywords(path: Path) -> dict[str, str]:
-    """The keyword arguments of the decorator dag(...) of the file, as source, by name."""
+def dag_keywords(path: Path) -> dict[str | None, str]:
+    """The keyword arguments of the decorator dag(...) of the file, as source, by name (None for
+    **arguments)."""
     [decorator] = [
         decorator
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))

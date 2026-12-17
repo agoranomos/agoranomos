@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
+from typing import Any
 
 from agoranomos_pipelines.demo import world
 from agoranomos_pipelines.demo.common import DELIVERY, major, matured
@@ -118,7 +119,8 @@ def report(now, first=None, skip=frozenset(), level="campaign") -> Iterator[dict
         if campaign.removed(name_day):
             continue
         numbers = measured(final, days_old)
-        found = [
+        # The names and numbers of each row of the level, with the ad group of an ad group.
+        found: list[tuple[Any, ...]] = [
             (
                 {"campaign_id": campaign.campaign_id},
                 {"campaign_name": campaign.name_at(name_day)},

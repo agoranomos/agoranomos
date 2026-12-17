@@ -1734,7 +1734,7 @@ def lock_of(content: ContentState, collection_id: int, plant) -> dict:
             done.update(plant())
         return handle(method, path, query, body)
 
-    content.handle = racing
+    content.handle = racing  # type: ignore[method-assign]  # the stand-in answers through racing
     return done
 
 
@@ -2031,7 +2031,7 @@ def metadata_on_the_stand(name: str, after_a_run: bool) -> dict[str, Any]:
     """The metadata of a column of an answer as Metabase 0.64.1 made it on the stand: computed from
     the query, or recorded after a run of the question, with the keys and statistics of a run."""
     base_type, database_type, semantic_type = STAND_TYPES.get(name, STAND_NUMBER)
-    column = {
+    column: dict[str, Any] = {
         "name": name,
         "database_type": database_type,
         "base_type": base_type,

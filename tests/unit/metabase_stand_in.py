@@ -186,7 +186,7 @@ def column(name: str, display_name: str, semantic_type: str | None, **more: str)
 
 # The export of the dbt project of the demo, in short: the mart with its names and types, the
 # staging model, and the source. DEMO_EXPORT below adds what the questions of the demo read.
-EXPORT = {
+EXPORT: dict[str, Any] = {
     "format": FORMAT,
     "models": [
         {
@@ -478,7 +478,7 @@ class ContentState:
             return bool(i.get("archived")) == archived and not i.get("archived_directly")
 
         found = [
-            item(c, ITEM_MODEL.get(c.get("type"), "card"))
+            item(c, ITEM_MODEL.get(c.get("type", ""), "card"))
             for c in self.cards.values()
             if c.get("collection_id") == collection_id
             and listed(c)

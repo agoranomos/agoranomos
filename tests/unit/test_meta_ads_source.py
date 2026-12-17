@@ -570,15 +570,15 @@ def test_each_day_of_an_account_is_read_once_at_the_age_of_its_window(missed, me
 class Core:
     """core.loads in SQLite, which runs the query of accepted() as it is."""
 
-    def __init__(self, rows):
-        self.db = sqlite3.connect(":memory:")
+    def __init__(self, rows, db: sqlite3.Connection):
+        self.db = db
         self.db.execute(
             "CREATE TABLE loads (source, load_id, account_id, window_from, window_to, outcome, "
             "status, kind)"
         )
         insert = "INSERT INTO loads VALUES (?, ?, ?, ?, ?, 'loaded', 'accepted', ?)"
         self.db.executemany(insert, rows)
-        self.queries = []
+        self.queries: list[str] = []
 
     @contextmanager
     def sql_client(self):
@@ -590,7 +590,7 @@ class Core:
         return [(account_id, date.fromisoformat(end)) for account_id, end in found]
 
 
-def test_a_stop_of_120_days_still_closes_by_itself_after_an_intraday_load(meta):
+def test_a_stop_of_120_days_still_closes_by_itself_after_an_intraday_load(meta, sqlite_db):
     # ADR-0051, which every reader of window_to of core.loads follows: the core accepted the
     # whole days of the account up to 30 June, then the loads stopped for 120 days, and on the
     # first day back a load of the kind intraday of 28 October came first, which the core
@@ -602,7 +602,8 @@ def test_a_stop_of_120_days_still_closes_by_itself_after_an_intraday_load(meta):
         [
             (module.CODE, "1751328000.1", ONE, "2026-06-03", "2026-06-30", "window"),
             (module.CODE, "1761696000.2", ONE, "2026-10-28", "2026-10-28", "intraday"),
-        ]
+        ],
+        sqlite_db,
     )
     last_end = module.accepted(core, [ONE])
     assert last_end == {ONE: date(2026, 6, 30)}
