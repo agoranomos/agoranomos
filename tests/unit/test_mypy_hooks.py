@@ -1,4 +1,4 @@
-"""The hooks mypy of .pre-commit-config.yaml (ADR-0012): three runs of the settings of mypy in
+"""The hooks mypy of .pre-commit-config.yaml (ADR-0012): four runs of the settings of mypy in
 pyproject.toml, in an environment of their own with the mypy and the pytest that the project
 pins."""
 
@@ -33,10 +33,11 @@ def test_the_hooks_install_the_mypy_and_the_pytest_that_the_project_pins():
         assert sorted(hook["additional_dependencies"]) == pinned, hook.get("alias", hook["id"])
 
 
-def test_the_hooks_check_the_code_the_unit_tests_and_the_stack_tests():
+def test_the_hooks_check_the_code_and_the_three_folders_of_tests():
     entries = sorted(hook["entry"] for hook in mypy_hooks())
     assert entries == [
         "mypy",
+        "mypy --no-check-untyped-defs --cache-dir .mypy_cache/smoke tests/smoke",
         "mypy --no-check-untyped-defs --cache-dir .mypy_cache/stack tests/stack",
         "mypy --no-check-untyped-defs --cache-dir .mypy_cache/unit tests/unit",
     ]
