@@ -22,8 +22,8 @@ COMPOSE = REPO_ROOT / "compose.yaml"
 DAG_FILE = REPO_ROOT / "airflow" / "dags" / "agoranomos_maintenance.py"
 MAINTENANCE = REPO_ROOT / "airflow" / "dags" / "agoranomos_pipelines" / "maintenance.py"
 
-# The tables that R4 (#190) checked with airflow db clean, as Airflow 3.4.0 names them: every table
-# that the command takes but dag. Airflow 3.4.0 keeps the earlier tries of a task in task_instance,
+# The tables that R4 (#190) checked with airflow db clean, as Airflow 3.4.1 names them: every table
+# that the command takes but dag. Airflow 3.4.1 keeps the earlier tries of a task in task_instance,
 # where 3.3.2 had task_instance_history, and the XComs in xcom_v2, with those of 3.3.2 in xcom_v1.
 CLEANED = {
     "asset_event",
@@ -180,7 +180,7 @@ def test_airflow_init_cleans_its_database_last_in_one_call(tmp_path):
     # Every table that R4 checked, and never dag, which a stop of more than 90 days would empty
     # before the DAG processor runs, with the pauses of the DAGs.
     assert set(option(call, "--tables").split(",")) == CLEANED
-    # The call keeps the manual run of the demo history; Airflow 3.4.0 applies the filter to the
+    # The call keeps the manual run of the demo history; Airflow 3.4.1 applies the filter to the
     # tables that reach their DAG through another, and keeps the rows of no DAG in the cleanup.
     assert option(call, "--exclude-dag-ids") == "agoranomos_demo_history"
     assert call[-2:] == ["--skip-archive", "--yes"]
@@ -229,8 +229,9 @@ def test_metabase_keeps_the_log_of_its_queries_90_days():
     assert '      MB_AUDIT_MAX_RETENTION_DAYS: "90"' in lines[start:end]
 
 
-def dag_keywords(path: Path) -> dict[str, str]:
-    """The keyword arguments of the decorator dag(...) of the file, as source, by name."""
+def dag_keywords(path: Path) -> dict[str | None, str]:
+    """The keyword arguments of the decorator dag(...) of the file, as source, by name (None for
+    **arguments)."""
     [decorator] = [
         decorator
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))

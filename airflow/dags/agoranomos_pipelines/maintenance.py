@@ -43,13 +43,14 @@ from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 log = logging.getLogger(__name__)
 
 # Where compose.yaml mounts the volume of the logs of Airflow, airflow-logs, in every Airflow
 # container: the logs of the tasks, dag_id=<dag>/run_id=<run>/task_id=<task>/attempt=<n>.log, and
 # those of the DAG processor, dag_processor/<day>/<bundle>/<file>.log, with the link
-# dag_processor/latest to the folder of the day (Airflow 3.4.0).
+# dag_processor/latest to the folder of the day (Airflow 3.4.1).
 LOGS = "/opt/airflow/logs"
 LOG_RETENTION_DAYS = 30
 # The folders that the deletion of their files leaves empty go once they have been empty for a day,
@@ -459,7 +460,7 @@ def analyze_the_facts(run_id: str) -> dict[str, float]:
     return seconds
 
 
-def needs_freeze(found: dict[str, object]) -> bool:
+def needs_freeze(found: dict[str, Any]) -> bool:
     """Whether a partition of a frozen month changed since the maintenance last froze it: it has
     never been vacuumed by hand, or rows went in or died since, or autovacuum, which runs only
     after changes and does not freeze every row, ran after the last freeze. A reset of the

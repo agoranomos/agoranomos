@@ -14,6 +14,7 @@ import sys
 import types
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from agoranomos_pipelines import intraday
@@ -274,7 +275,7 @@ def dag_file(monkeypatch):
     )
 
     def imported(hours: str | None, dag_name: str = "agoranomos_google_ads_intraday"):
-        made = {"tasks": {}, "masked": [], "dag": None}
+        made: dict[str, Any] = {"tasks": {}, "masked": [], "dag": None}
         context = {
             "dag_run": types.SimpleNamespace(run_after=datetime.now(UTC)),
             "ti": types.SimpleNamespace(
@@ -708,8 +709,9 @@ def stand_in_connector(monkeypatch, code: str, failure: str):
     """A stand-in of the module of a connector, agoranomos_pipelines.<code>, and of loads, whose
     load_intraday gives the answers that a test puts into the list it returns, after it records
     its moment and its arguments."""
-    connector = types.ModuleType(f"agoranomos_pipelines.{code}")
-    loads = types.ModuleType("agoranomos_pipelines.loads")
+    # Any: stand-in modules whose attributes are set here, which mypy cannot follow.
+    connector: Any = types.ModuleType(f"agoranomos_pipelines.{code}")
+    loads: Any = types.ModuleType("agoranomos_pipelines.loads")
     loads.credentials = lambda: {"password": "loader-password"}
     connector.TOKEN, connector.APP_SECRET = "META_ADS_ACCESS_TOKEN", "META_ADS_APP_SECRET"
 
@@ -719,7 +721,8 @@ def stand_in_connector(monkeypatch, code: str, failure: str):
             self.loaded = loaded
 
     setattr(connector, failure, Failed)
-    answers, calls = [], []
+    answers: list[Any] = []
+    calls: list[tuple[datetime, dict[str, Any]]] = []
 
     def load_intraday(now, **arguments):
         calls.append((now, arguments))

@@ -764,7 +764,7 @@ metabase_sql() {
     --tuples-only --no-align --field-separator="$FIELD_SEPARATOR" --set=ON_ERROR_STOP=1 "$@"
 }
 
-# The SQL of the OAuth clients, on the tables of Metabase 0.64.9.1, unchanged since 0.64.1, which
+# The SQL of the OAuth clients, on the tables of Metabase 0.64.11.2, unchanged since 0.64.1, which
 # are not an API: the stack tests check them (ADR-0031). The live tokens: those that are not
 # revoked and whose expiry, in milliseconds since 1970, is to come; a refresh token without one does
 # not expire. A text that a client or a person gave, such as the name of a client, loses its
@@ -1809,7 +1809,7 @@ airflow-worker ai backup"
 # ended. Once update runs up, the exit code of up is its own.
 UPDATE_PAUSED=10
 
-# The DAG runs that the stop of the scheduler would cut, in the database of Airflow 3.4.0, as of
+# The DAG runs that the stop of the scheduler would cut, in the database of Airflow 3.4.1, as of
 # December 2026 (the tables dag_run and dag of airflow-core, whose states are those of
 # DagRunState): those that run, and those that wait in the queue of a DAG that is not paused,
 # which the scheduler would start in a moment. A queued run of a paused DAG waits for its unpause,

@@ -68,7 +68,7 @@ def shift(dag_id, run_id, interval):
         f"UPDATE task_instance SET start_date = start_date {interval}, "
         f"end_date = end_date {interval}, queued_dttm = queued_dttm {interval}, "
         f"scheduled_dttm = scheduled_dttm {interval} {where}; "
-        # Airflow 3.4.0 keeps an XCom in xcom_v2 by the ID of its task instance.
+        # Airflow 3.4.1 keeps an XCom in xcom_v2 by the ID of its task instance.
         f'UPDATE xcom_v2 SET "timestamp" = "timestamp" {interval} '
         f"WHERE task_instance_id IN (SELECT id FROM task_instance {where});"
     )
@@ -191,7 +191,7 @@ def test_the_next_start_cleans_what_a_failed_one_left(env, cleanups):
 
 
 def test_db_clean_misses_no_table(cleanups):
-    # Airflow 3.4.0 filters deadline and task_reschedule by DAG through the tables that they
+    # Airflow 3.4.1 filters deadline and task_reschedule by DAG through the tables that they
     # reach their DAG by, also when dag_run brings deadline into the call (apache/airflow#73173):
     # the one call that keeps the rows of the demo history cleans every table.
     assert cleanups.cleaned.not_cleaned == []

@@ -148,7 +148,7 @@ def test_the_addresses_split_where_the_next_scheme_starts(plugin):
 
 
 def test_a_semicolon_splits_the_addresses_as_in_apprise_2(plugin):
-    # Apprise 2.1.0 also takes a semicolon between two addresses (URL_DETECTION_RE).
+    # Apprise 2.4.0 also takes a semicolon between two addresses (URL_DELIMITER_RUN_RE).
     assert plugin.addresses(f"{JSON};{TELEGRAM} ; {SLACK};") == [JSON, TELEGRAM, SLACK]
 
 

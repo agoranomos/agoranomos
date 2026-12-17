@@ -7,7 +7,6 @@ stand-ins for Airflow, as in test_alerts_plugin.py; the sending itself is a stan
 import ast
 import importlib.util
 import re
-import sqlite3
 import sys
 import types
 from datetime import UTC, date, datetime, timedelta
@@ -98,11 +97,11 @@ def test_an_account_is_late_when_the_core_lacks_the_day_that_its_lag_expects(
         assert problem.detail.startswith(f"last day {last_day.isoformat()}, expected ")
 
 
-def test_the_late_check_counts_the_whole_loads_and_not_those_of_the_current_day():
+def test_the_late_check_counts_the_whole_loads_and_not_those_of_the_current_day(sqlite_db):
     # ADR-0051: the core accepted the whole days of an account in Berlin up to 30 June, and the
     # daily load stopped; a load of the kind intraday of 7 November does not make the account
     # fresh. The query runs as it is on the tables of the core in SQLite.
-    db = sqlite3.connect(":memory:")
+    db = sqlite_db
     db.execute("ATTACH DATABASE ':memory:' AS core")
     db.execute(
         "CREATE TABLE core.loads (source, account_id, window_from, window_to, outcome, kind)"
@@ -128,12 +127,12 @@ def test_the_late_check_counts_the_whole_loads_and_not_those_of_the_current_day(
     assert "l.kind <> 'intraday'" in watcher.LATE_SQL
 
 
-def test_the_late_check_leaves_out_an_account_that_the_settings_do_not_name():
+def test_the_late_check_leaves_out_an_account_that_the_settings_do_not_name(sqlite_db):
     # The maintainer's decision of 26 November 2026: an account taken out of the settings, which
     # its platform no longer loads, is not late; an account of the settings and a source of the
     # rates, which the registry of accounts does not hold, are. The card Late accounts counts the
     # same accounts (tests/unit/test_ops.py).
-    db = sqlite3.connect(":memory:")
+    db = sqlite_db
     db.execute("ATTACH DATABASE ':memory:' AS core")
     db.execute(
         "CREATE TABLE core.loads (source, account_id, window_from, window_to, outcome, kind)"
@@ -336,11 +335,11 @@ def loads(platform="google_ads", whole=NOW - DAY, last=NOW - timedelta(hours=8),
     return (platform, "1234567890", whole, last, listed)
 
 
-def test_the_check_of_the_short_cycles_reads_the_accounts_of_their_sources():
+def test_the_check_of_the_short_cycles_reads_the_accounts_of_their_sources(sqlite_db):
     # The query runs as it is on a stand-in of ops.ops_loads in SQLite: the accounts of the sources
     # of the short cycles, with or without a load of the kind intraday and in the settings or not,
     # and not a source of the rates.
-    db = sqlite3.connect(":memory:")
+    db = sqlite_db
     db.execute("ATTACH DATABASE ':memory:' AS ops")
     db.execute(
         "CREATE TABLE ops.ops_loads (platform, account_id, last_loaded_at, last_intraday_at,"

@@ -1,4 +1,4 @@
-"""Fixtures for the unit tests of ./agoranomos.
+"""Fixtures for the unit tests: cli for those of ./agoranomos, and sqlite_db.
 
 The cli fixture copies the script and .env.example into a temporary checkout whose path contains a
 space, and puts stand-ins for docker, ss, netstat, lsof and df first on PATH. The stand-ins answer
@@ -20,7 +20,11 @@ the migrations of the core, FAKE_RATES_OUTPUT and FAKE_RATES_EXIT for the SQL of
 rates of the core, FAKE_WAREHOUSE_DATA and FAKE_WAREHOUSE_DATA_EXIT for the SQL with which
 up asks whether the warehouse holds data: t, the default, or f, and FAKE_DAG_RUNS_OUTPUT and
 FAKE_DAG_RUNS_EXIT for the SQL with which update asks Airflow for its DAG runs. Cli.stub replaces a
-stand-in, or adds a tool, for one test.
+stand-in, or adds a tool, for one test, and Cli.path_without gives the PATH of a machine that lacks
+a tool, such as docker or curl.
+
+The sqlite_db fixture is an in-memory SQLite database for a test that runs the SQL of the code as
+it is; it closes at teardown.
 """
 
 from __future__ import annotations
@@ -28,8 +32,10 @@ from __future__ import annotations
 import os
 import pty
 import shutil
+import sqlite3
 import subprocess
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -468,6 +474,25 @@ class Cli:
         path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
         path.chmod(0o755)
 
+    def path_without(self, *names: str) -> str:
+        """A PATH on which the tools names are missing, for a test of the script on a machine that
+        lacks them: the stand-ins of this checkout, then a folder of links to every other tool of
+        the PATH of the tests, the first of each name, as the shell would find it. The machine that
+        runs the tests may have the real tools, such as docker or curl, so taking the stand-in away
+        is not enough."""
+        folder = self.bin.parent / f"path-without-{'-'.join(names)}"
+        folder.mkdir()
+        for directory in [str(self.bin), *os.environ["PATH"].split(os.pathsep)]:
+            if not directory or not os.path.isdir(directory):
+                continue
+            for entry in os.scandir(directory):
+                link = folder / entry.name
+                if entry.name in names or link.is_symlink():
+                    continue
+                if os.path.isfile(entry.path) and os.access(entry.path, os.X_OK):
+                    link.symlink_to(entry.path)
+        return str(folder)
+
     def read_env(self) -> dict[str, str]:
         values: dict[str, str] = {}
         for line in self.env_path.read_text(encoding="utf-8").splitlines():
@@ -526,3 +551,12 @@ def cli(tmp_path: Path) -> Cli:
         path.write_text(body, encoding="utf-8")
         path.chmod(0o755)
     return Cli(root=root, bin=bin_dir, log=tmp_path / "docker.log")
+
+
+@pytest.fixture
+def sqlite_db() -> Iterator[sqlite3.Connection]:
+    """An in-memory SQLite database that closes at teardown, also when the test fails. Python 3.13
+    warns of a connection left open when the collector frees it, in whichever test runs then."""
+    db = sqlite3.connect(":memory:")
+    yield db
+    db.close()

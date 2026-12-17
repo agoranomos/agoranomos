@@ -678,9 +678,9 @@ def whole_load_sql(load_id: str, day: date, pin: bool = False) -> str:
             f"CREATE TABLE {schema}._dlt_loads ({DLT_LOADS}); "
             f"COMMENT ON TABLE {schema}._dlt_loads IS '{RAW_MARK}'; END IF; END $$;"
         )
-        for kind, (table, columns) in lists.items():
-            names = ", ".join(columns)
-            values = ", ".join(sql for _, sql in columns.values())
+        for kind, (table, selected) in lists.items():
+            names = ", ".join(selected)
+            values = ", ".join(sql for _, sql in selected.values())
             rows.append(
                 f"INSERT INTO {schema}.{table} ({names}, _dlt_load_id, _dlt_id) "  # noqa: S608 (constants of this file)
                 f"SELECT {values}, '{load_id}', md5(random()::text) "

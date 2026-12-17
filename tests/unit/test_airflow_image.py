@@ -129,17 +129,14 @@ def test_the_image_starts_from_the_pinned_official_image():
     assert re.fullmatch(BASE_IMAGE, images[0]), images[0]
 
 
-# The dependencies of dlt 1.32.0 that the constraints of Airflow 3.4.0 leave open:
+# The dependencies of dlt 1.33.0 that the constraints of Airflow 3.4.1 leave open, on Linux:
 # airflow/requirements.txt pins them, so that every machine builds the same image.
 DLT_DEPENDENCIES = {"giturlparse", "pathvalidate", "requirements-parser", "semver", "simplejson"}
-# The packages pinned above the constraints of Airflow for a security fix, with the first version
-# that has it, as the constraints of Airflow 3.4.0 lack it: GHSA-vvf4-9x63-8xvv of dnspython and
-# GHSA-mmhr-3c5m-f64f of soupsieve. tests/stack/test_airflow_image.py checks that each stays in the
-# ranges that the installed packages declare for it.
-OVERRIDES: dict[str, tuple[int, ...]] = {
-    "dnspython": (2, 9, 2),
-    "soupsieve": (4, 0),
-}
+# The packages pinned above the constraints of Airflow for a security fix that they lack, with the
+# first version that has it. tests/stack/test_airflow_image.py checks that each stays in the ranges
+# that the installed packages declare for it. None as of Airflow 3.4.1 (December 2026), whose
+# constraints hold the fixes of dnspython and soupsieve that were pinned so over Airflow 3.4.0.
+OVERRIDES: dict[str, tuple[int, ...]] = {}
 # pip, which the constraints leave open, with the first version whose copies of msgpack and urllib3
 # have the fixes of CVE-2026-114613, GHSA-6v7p-g79w-8964, CVE-2026-97687 and CVE-2026-97689.
 PIP_FIXED = (26, 3)
@@ -159,17 +156,31 @@ def test_airflow_gets_dlt_cosmos_and_apprise_under_its_constraints():
     assert re.search(extra, requirements.read_text(encoding="utf-8"), flags=re.MULTILINE)
     text = dockerfile()
     assert '"apache-airflow==${AIRFLOW_VERSION}"' in text  # pip fails rather than move Airflow
-    assert "--constraint /tmp/constraints.txt" in text
     assert "&& pip check" in text
 
 
 def test_the_overrides_of_the_constraints_keep_their_fix():
-    # The Dockerfile takes exactly these lines out of the constraints, and the pin of each stays at
-    # or above the version with the fix, also when Renovate moves it.
-    text = dockerfile()
-    grep = re.search(r"grep -v((?: -e '\^[a-z0-9-]+==')+) \"\$\{HOME\}/constraints\.txt\"", text)
-    taken_out = re.findall(r"'\^([a-z0-9-]+)=='", grep.group(1)) if grep else []
-    assert taken_out == sorted(OVERRIDES)
+    # With overrides, the Dockerfile takes exactly their lines out of the constraints of the image
+    # into a copy and passes the copy to pip; without, it passes the constraints of the image as
+    # they are, with no grep. The pin of each override stays at or above the version with the fix,
+    # also when Renovate moves it.
+    runs = [args for keyword, args in instructions(dockerfile()) if keyword == "RUN"]
+    install = [args for args in runs if "apache-airflow==" in args]
+    assert len(install) == 1, install
+    grep = re.search(
+        r"grep -v((?: -e '\^[a-z0-9-]+==')+) \"\$\{HOME\}/constraints\.txt\""
+        r" +> (\S+)",
+        install[0],
+    )
+    constraints = re.findall(r"--constraint (\S+)", install[0])
+    if OVERRIDES:
+        assert grep, install[0]
+        taken_out = re.findall(r"'\^([a-z0-9-]+)=='", grep.group(1))
+        assert taken_out == sorted(OVERRIDES)
+        assert constraints == [grep.group(2)]  # pip gets the copy that grep wrote
+    else:
+        assert "grep" not in install[0], install[0]
+        assert constraints == ['"${HOME}/constraints.txt"']
     pinned = pins(AIRFLOW / "requirements.txt")
     for name, fixed in OVERRIDES.items():
         assert tuple(int(part) for part in pinned[name].split(".")) >= fixed, name

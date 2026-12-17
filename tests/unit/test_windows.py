@@ -99,7 +99,7 @@ def calls(path: Path) -> tuple[list[str], int]:
     """The arguments of the calls of restatement_window_days in a module, and how many of them are
     outside a function, that is, run when a DAG file that imports the module is parsed."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    inside = set()
+    inside: set[int] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef):
             inside.update(id(n) for n in ast.walk(node))

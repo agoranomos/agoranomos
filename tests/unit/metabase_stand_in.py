@@ -186,7 +186,7 @@ def column(name: str, display_name: str, semantic_type: str | None, **more: str)
 
 # The export of the dbt project of the demo, in short: the mart with its names and types, the
 # staging model, and the source. DEMO_EXPORT below adds what the questions of the demo read.
-EXPORT = {
+EXPORT: dict[str, Any] = {
     "format": FORMAT,
     "models": [
         {
@@ -478,7 +478,7 @@ class ContentState:
             return bool(i.get("archived")) == archived and not i.get("archived_directly")
 
         found = [
-            item(c, ITEM_MODEL.get(c.get("type"), "card"))
+            item(c, ITEM_MODEL.get(c.get("type", ""), "card"))
             for c in self.cards.values()
             if c.get("collection_id") == collection_id
             and listed(c)
@@ -770,7 +770,7 @@ class FakeMetabase:
         # target of a foreign key.
         self.key_marts: dict[str, tuple[str, ...]] = {}
         self.other_marts: dict[str, dict[str, Any]] = {}
-        # The fields whose semantic type a PUT set, which Metabase 0.64.9.1 records as set by a
+        # The fields whose semantic type a PUT set, which Metabase 0.64.11.2 records as set by a
         # user (semantic_type_set) and its analysis leaves alone (analyze()).
         self.types_set: set[int] = set()
         self.sync_seconds = 10.0
@@ -904,7 +904,7 @@ class FakeMetabase:
         """The analysis of Metabase, which its hourly sync runs: a text field with no semantic type
         becomes a category, as a column of at most 30 distinct values does, unless a PUT set its
         type (infer-is-category in src/metabase/analyze/classifiers/category.clj and
-        update-field-unless-user-set! in src/metabase/sync/util.clj, at the tag v0.64.9.1)."""
+        update-field-unless-user-set! in src/metabase/sync/util.clj, at the tag v0.64.11.2)."""
         for table in self.all_tables():
             for field in table["fields"]:
                 untyped = field["semantic_type"] is None and field["id"] not in self.types_set

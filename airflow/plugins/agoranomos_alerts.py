@@ -37,7 +37,7 @@ import re
 import sys
 import threading
 from datetime import UTC, datetime, timedelta
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from airflow.listeners import hookimpl
 from airflow.plugins_manager import AirflowPlugin
@@ -46,7 +46,7 @@ log = logging.getLogger(__name__)
 
 # The setting of .env with the addresses of Apprise.
 SETTING = "AGORANOMOS_ALERT_URLS"
-# What Airflow passes as msg to on_dag_run_failed from the scheduler, as of Airflow 3.4.0
+# What Airflow passes as msg to on_dag_run_failed from the scheduler, as of Airflow 3.4.1
 # (airflow/models/dagrun.py and airflow/jobs/scheduler_job_runner.py): the reasons that a message
 # names. Another reason shows as dag_run_failed.
 RUN_REASONS = frozenset({"task_failure", "timed_out", "all_tasks_deadlocked"})
@@ -58,8 +58,8 @@ QUEUE_SIZE = 50
 NOT_SHOWN = "(an ID that is not shown)"
 PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # Where one address of a list ends: spaces, commas or semicolons before the scheme of the next, as
-# Apprise splits a list (URL_DETECTION_RE of apprise/utils/parse.py, Apprise 2.1.0), so that a
-# comma inside an address, such as in a list of recipients, stays in it.
+# Apprise splits a list (URL_DELIMITER_RUN_RE and URL_NEXT_SCHEMA_RE of apprise/utils/parse.py,
+# Apprise 2.4.0), so that a comma inside an address, such as in a list of recipients, stays in it.
 SEPARATOR = re.compile(r"[\s,;]+(?=[A-Za-z][A-Za-z0-9+.-]{0,31}://)")
 # The parts of an address between its delimiters that the filter of the log of Apprise also hides:
 # tokens, chat IDs, hosts and paths of four characters or more, as Apprise names a chat or a host
@@ -176,10 +176,11 @@ def mask_addresses() -> None:
 
 
 PREPARE_LOCK = threading.Lock()
-PREPARED: dict[str, object] = {}
+# The values are apprise.Apprise objects: Apprise is in the Airflow image only, so mypy sees Any.
+PREPARED: dict[str, Any] = {}
 
 
-def prepared(value: str) -> object:
+def prepared(value: str) -> Any:
     """The Apprise of the addresses of a value, made once in a process: the import of Apprise and
     the reading of the addresses, which loads the plugins of Apprise. The listener has it made in
     the main thread of the scheduler, before the first message goes to the thread that sends: the
@@ -254,7 +255,12 @@ class Sender:
         """Put a message on the queue, and start the thread if it is not running; False when the
         queue is full and the message is dropped."""
         with self.lock:
-            if self.pid != os.getpid() or self.thread is None or not self.thread.is_alive():
+            if (
+                self.pid != os.getpid()
+                or self.jobs is None
+                or self.thread is None
+                or not self.thread.is_alive()
+            ):
                 self.jobs = queue.Queue(maxsize=QUEUE_SIZE)
                 self.thread = threading.Thread(
                     target=self.run, args=(self.jobs,), name="agoranomos-alerts", daemon=True
