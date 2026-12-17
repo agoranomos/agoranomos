@@ -158,7 +158,7 @@ services:
   # of the image then skips what needs root (a chown of the data directory and a switch of user),
   # and a new volume belongs to postgres already, as the folder of the image that it starts from.
   warehouse-db:
-    image: postgres:18.6-trixie@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     profiles: [core]
     restart: unless-stopped
     user: postgres
@@ -227,7 +227,7 @@ services:
     logging: *logging
 
   platform-db:
-    image: postgres:18.6-trixie@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     profiles: [core]
     restart: unless-stopped
     user: postgres
@@ -259,7 +259,7 @@ services:
 
   # Creates or updates the roles, databases and schemas of both instances on every start.
   db-init:
-    image: postgres:18.6-trixie@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     profiles: [core]
     restart: "no"
     user: postgres
@@ -1075,7 +1075,7 @@ services:
   # table and write none (postgres/*.sql). Its health check fails when there is no good backup in the
   # last 26 hours, which ./agoranomos up and status report without stopping the stack.
   backup:
-    image: postgres:18.6-trixie@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     profiles: [ops]
     restart: unless-stopped
     user: "${AGORANOMOS_UID:-1000}:${AGORANOMOS_GID:-1000}"
