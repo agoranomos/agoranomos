@@ -126,7 +126,7 @@ def load_google_ads() -> str | None:
         # are in agoranomos_pipelines/google_ads.py, and these retry the task, also after a new
         # column of the API waited past the lock timeout of the loader role for a run of the
         # transform that reads the table (ADR-0046). The wait doubles with each retry, from 10 to 20
-        # minutes and then from 20 to 40, which max_retry_delay cuts to 20: Airflow 3.4.0 takes a
+        # minutes and then from 20 to 40, which max_retry_delay cuts to 20: Airflow 3.4.1 takes a
         # multiplier here, and reads True as 2.0.
         "retries": 2,
         "retry_delay": timedelta(minutes=10),
