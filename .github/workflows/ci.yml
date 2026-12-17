@@ -73,10 +73,11 @@ jobs:
     # The unit tests on macOS, where the documentation supports the stack and the script has branches
     # of its own, such as the check of ports with netstat and lsof. macos-26 is the image of Apple
     # Silicon (arm64), pinned as ubuntu-24.04 is, not macos-latest. Not a required check. The tests
-    # took 17 minutes there in December 2026, on the three cores of the runner.
+    # took 15 to 21 minutes there in December 2026, on the three cores of the runner, but a slower
+    # runner had run only 92 percent of them after 20 minutes, so the limit leaves room for it.
     name: Unit tests on macOS (pytest)
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
