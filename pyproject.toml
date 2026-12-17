@@ -25,7 +25,7 @@ dev = [
 # The root is a workspace for tooling and future packages; it is never built or installed itself.
 package = false
 # The minimum uv version: an older uv stops with an error. CI uses the exact version pinned in the workflows
-# that install it: ci.yml, stack.yml, docs.yml, profile.yml and upgrade.yml.
+# that install it: ci.yml, stack.yml, docs.yml, profile.yml, upgrade.yml and rates.yml.
 required-version = ">=0.12.22"
 
 [tool.ruff]
@@ -67,14 +67,15 @@ skip_covered = true
 skip_empty = true
 sort = "cover"
 
-# mypy checks the types of the Python code in three runs, which the hooks mypy of
+# mypy checks the types of the Python code in four runs, which the hooks mypy of
 # .pre-commit-config.yaml make (uv run prek run mypy --all-files):
 #   uv run mypy                                                           # the code
 #   uv run mypy --no-check-untyped-defs --cache-dir .mypy_cache/unit tests/unit
 #   uv run mypy --no-check-untyped-defs --cache-dir .mypy_cache/stack tests/stack
-# The two folders of tests are two runs, as they have modules of the same names, such as conftest,
-# which pytest imports from the folder of each file. Each folder of code is a root of top-level
-# modules, as pytest and the images see them.
+#   uv run mypy --no-check-untyped-defs --cache-dir .mypy_cache/smoke tests/smoke
+# Each folder of tests is a run, as those of the unit tests and of the stack tests have modules of
+# the same names, such as conftest, which pytest imports from the folder of each file. Each folder
+# of code is a root of top-level modules, as pytest and the images see them.
 [tool.mypy]
 python_version = "3.13"
 files = ["airflow/dags", "airflow/plugins", "metabase", "scripts"]
@@ -103,6 +104,7 @@ module = [
     "google.*",
     "pendulum.*",
     "psycopg2.*",
+    "requests.*",
     "sqlalchemy.*",
     "yaml.*",
 ]
