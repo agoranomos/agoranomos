@@ -6162,8 +6162,9 @@ def test_status_warns_while_the_running_warehouse_has_other_shared_buffers_than_
     warning = "the running warehouse-db has shared_buffers 4GB, not the 128MB that .env gives now"
     assert (warning in result.stderr) is warns
     psql_calls = [call for call in compose_calls(cli) if " psql " in call]
-    # One for shared_buffers, one for the migrations of the core, and one for the rates.
-    assert len(psql_calls) == 3
+    # One for shared_buffers, one for the migrations of the core, one for the rates, and one for
+    # the accounts in quarantine.
+    assert len(psql_calls) == 4
     [buffers_call] = [call for call in psql_calls if "--set=wanted=" in call]
     assert " exec -T warehouse-db psql " in buffers_call
     assert "--set=wanted=128MB" in buffers_call
@@ -6234,9 +6235,9 @@ def test_status_shows_the_migrations_of_the_core_applied_and_waiting(cli, tmp_pa
     assert lines[3] == line
     assert lines[2].startswith("warehouse-db: memory limit")
     assert result.stderr == ""
-    # The migrations of the core, and the rates after them.
+    # The migrations of the core, the rates after them, and the accounts in quarantine.
     calls = [call for call in compose_calls(cli) if " psql " in call and "--set=wanted" not in call]
-    assert len(calls) == 2
+    assert len(calls) == 3
     for call in calls:
         assert call.startswith(
             "compose exec -T warehouse-db psql --username=postgres --dbname=warehouse"
@@ -6519,6 +6520,155 @@ def test_status_says_nothing_of_the_rates_when_the_warehouse_cannot(cli, tmp_pat
     assert result.returncode == 0, result.stderr
     assert "Rates:" not in result.stdout
     assert result.stderr == ""
+
+
+# The rows of the accounts in quarantine as psql prints them for quarantine_sql: the line of the
+# view, then platform, account, reasons, since and since in ISO 8601, by the unit separator.
+QUARANTINE_SEARCH = (
+    "demo_search\x1f1110000001\x1funknown_currency\x1f2026-12-18 09:30 UTC\x1f2026-12-18T09:30:00Z"
+)
+QUARANTINE_ONE = f"built\n{QUARANTINE_SEARCH}"
+QUARANTINE_TWO = "\n".join(
+    [
+        "built",
+        QUARANTINE_SEARCH,
+        "demo_video\x1f2220000002\x1fnegative_measure,source_stopped\x1f2026-12-17 06:00 UTC"
+        "\x1f2026-12-17T06:00:00Z",
+    ]
+)
+QUARANTINE_ONE_LINE = (
+    "Quarantine: demo_search 1110000001 since 2026-12-18 09:30 UTC, for unknown_currency "
+    "(ADR-0035)."
+)
+QUARANTINE_WARNING = (
+    "in quarantine: the runs of the transform keep {data} out of the core until {load} passes the "
+    "checks, and the marts show what the core held before. The card Accounts in quarantine of the "
+    "dashboard Pipeline health in Metabase says what each check found"
+)
+
+
+def test_status_names_an_account_in_quarantine_and_warns(cli, tmp_path):
+    # ADR-0035 and #591: the account, its source, the code of its reason and since when, after the
+    # rates and before the backups, with a warning; status is done, so it exits with 0 (ADR-0063).
+    cli.run("init")
+    result = cli.run(
+        "status",
+        FAKE_PS_FILE=ps_file(tmp_path, STATUS_TABLE),
+        FAKE_RATES_OUTPUT="built",
+        FAKE_QUARANTINE_OUTPUT=QUARANTINE_ONE,
+    )
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    at = lines.index(QUARANTINE_ONE_LINE)
+    assert lines[at - 1].startswith("Rates:")
+    assert lines[at + 1].startswith("Backups:")
+    assert "1 account is " + QUARANTINE_WARNING.format(data="its data", load="a load of it") in (
+        result.stderr
+    )
+    # The codes of the reasons reach psql as a variable, never as text of the query.
+    assert (cli.log.parent / f"{cli.log.name}.psql").read_text(encoding="utf-8").splitlines() == [
+        "--set=ON_ERROR_STOP=1",
+        f"--set=reasons={' '.join(quarantine_reasons())}",
+    ]
+
+
+def test_status_names_each_account_in_quarantine_with_its_reasons(cli, tmp_path):
+    cli.run("init")
+    result = cli.run(
+        "status",
+        FAKE_PS_FILE=ps_file(tmp_path, STATUS_TABLE),
+        FAKE_QUARANTINE_OUTPUT=QUARANTINE_TWO,
+    )
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    at = lines.index(QUARANTINE_ONE_LINE)
+    assert lines[at + 1] == (
+        "Quarantine: demo_video 2220000002 since 2026-12-17 06:00 UTC, for negative_measure, "
+        "source_stopped (ADR-0035)."
+    )
+    assert result.stderr.count("warning:") == 1
+    assert (
+        "2 accounts are " + QUARANTINE_WARNING.format(data="their data", load="a load of each")
+        in result.stderr
+    )
+
+
+def test_status_shows_an_account_without_since_or_with_an_id_that_is_not_plain(cli, tmp_path):
+    # quarantine_sql gives an empty name or ID for one that is not plain, as the watcher shows it,
+    # and an empty since for an account that no load in the journal names.
+    cli.run("init")
+    rows = "built\n\x1f\x1fquarantine\x1f\x1f"
+    result = cli.run(
+        "status", FAKE_PS_FILE=ps_file(tmp_path, STATUS_TABLE), FAKE_QUARANTINE_OUTPUT=rows
+    )
+    assert result.returncode == 0, result.stderr
+    assert (
+        "Quarantine: (a source that is not shown) (an ID that is not shown), for quarantine "
+        "(ADR-0035)."
+    ) in result.stdout.splitlines()
+
+
+@pytest.mark.parametrize("rows", ["", "built"], ids=["no view", "none"])
+def test_status_says_nothing_of_an_empty_quarantine(cli, tmp_path, rows):
+    # Before the first run of the transform there is no view, and no account in quarantine.
+    cli.run("init")
+    result = cli.run(
+        "status", FAKE_PS_FILE=ps_file(tmp_path, STATUS_TABLE), FAKE_QUARANTINE_OUTPUT=rows
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Quarantine" not in result.stdout
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    ("table", "fake", "line"),
+    [
+        (
+            "SERVICE   STATE     STATUS\nwarehouse-db   exited   Exited (0) 2 hours ago\n",
+            {"FAKE_QUARANTINE_OUTPUT": QUARANTINE_ONE},
+            "Quarantine: status shows the accounts in quarantine while warehouse-db runs "
+            "(ADR-0035).",
+        ),
+        (
+            STATUS_TABLE,
+            {"FAKE_QUARANTINE_EXIT": "2", "FAKE_QUARANTINE_OUTPUT": QUARANTINE_ONE},
+            "Quarantine: warehouse-db did not say which accounts are in quarantine (ADR-0035).",
+        ),
+    ],
+    ids=["stopped", "no answer"],
+)
+def test_status_says_that_it_cannot_read_the_quarantine(cli, tmp_path, table, fake, line):
+    # An empty quarantine prints nothing, so a warehouse that cannot say gets a line of its own,
+    # and status does not fail.
+    cli.run("init")
+    result = cli.run("status", FAKE_PS_FILE=ps_file(tmp_path, table), **fake)
+    assert result.returncode == 0, result.stderr
+    assert line in result.stdout.splitlines()
+    assert "1110000001" not in result.stdout
+    assert result.stderr == ""
+
+
+def quarantine_reasons() -> list[str]:
+    """The codes of QUARANTINE_REASONS of the script, in its order."""
+    script = (REPO_ROOT / "agoranomos").read_text(encoding="utf-8")
+    [listed] = re.findall(r'\nQUARANTINE_REASONS="([^"]*)"', script)
+    return listed.split()
+
+
+def test_status_knows_the_reasons_of_the_checks_of_dbt():
+    # quarantine_reasons() of dbt/macros/quarantine.sql, as the watcher does (test_watcher.py).
+    text = (REPO_ROOT / "dbt" / "macros" / "quarantine.sql").read_text(encoding="utf-8")
+    [listed] = re.findall(r"macro quarantine_reasons\(\).*?return\(\[(.*?)\]\)", text, re.S)
+    assert quarantine_reasons() == re.findall(r"'([a-z_]+)'", listed)
+
+
+def test_status_reads_no_detail_of_the_quarantine():
+    # detail holds what a check refused and can carry text that came from a platform (ADR-0035).
+    script = (REPO_ROOT / "agoranomos").read_text(encoding="utf-8")
+    sql = script.split("\nquarantine_sql() {\n", 1)[1].split("\n}\n", 1)[0]
+    assert "FROM ops.ops_quarantine" in sql
+    assert "detail" not in sql
+    assert "*" not in sql
 
 
 def test_status_warns_about_an_applied_migration_that_the_checkout_lacks(cli, tmp_path):

@@ -8,13 +8,20 @@ import subprocess
 import time
 
 import pytest
-from test_agoranomos_cli import HEALTHY_PS, OFF, QUICK, ps_file, set_env
+from test_agoranomos_cli import (
+    HEALTHY_PS,
+    OFF,
+    QUARANTINE_TWO,
+    QUICK,
+    ps_file,
+    set_env,
+)
 from test_agoranomos_functions import SCRIPT, SHELLS, run_program, shell_function
 
 COMMON = {"format_version", "command", "exit_code", "ok", "release", "mode", "messages"}
 FIELDS = {
     "up": COMMON | {"preflight", "services", "addresses"},
-    "status": COMMON | {"services"},
+    "status": COMMON | {"services", "quarantine"},
     "preflight": COMMON | {"preflight"},
 }
 
@@ -280,6 +287,59 @@ def test_status_with_json_lists_the_services_and_says_the_rest_as_messages(cli, 
     assert not any(text.startswith("SERVICE") for text in texts(found, "info"))
 
 
+def test_status_with_json_names_the_accounts_in_quarantine(cli, tmp_path):
+    # ADR-0035 and #591: an object for each account, with the codes of its reasons and since when
+    # in ISO 8601, and a warning among the messages; status is done, so it ends with 0.
+    cli.run("init")
+    rows = QUARANTINE_TWO + "\n\x1f\x1fquarantine\x1f\x1f"
+    result = cli.run(
+        "status", "--json", FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS), FAKE_QUARANTINE_OUTPUT=rows
+    )
+    found = document(result)
+    assert (result.returncode, found["ok"]) == (0, True), result.stderr
+    assert found["quarantine"] == [
+        {
+            "platform": "demo_search",
+            "account_id": "1110000001",
+            "reasons": ["unknown_currency"],
+            "since": "2026-12-18T09:30:00Z",
+        },
+        {
+            "platform": "demo_video",
+            "account_id": "2220000002",
+            "reasons": ["negative_measure", "source_stopped"],
+            "since": "2026-12-17T06:00:00Z",
+        },
+        {"platform": None, "account_id": None, "reasons": ["quarantine"], "since": None},
+    ]
+    assert [text for text in texts(found, "warning") if "in quarantine" in text] == [
+        texts(found, "warning")[0]
+    ]
+    assert texts(found, "warning")[0].startswith("3 accounts are in quarantine: ")
+    assert sum(text.startswith("Quarantine: ") for text in texts(found, "info")) == 3
+
+
+@pytest.mark.parametrize(
+    ("ps", "fake", "quarantine"),
+    [
+        (HEALTHY_PS, {}, []),
+        (HEALTHY_PS, {"FAKE_QUARANTINE_OUTPUT": "built"}, []),
+        (HEALTHY_PS, {"FAKE_QUARANTINE_EXIT": "2"}, None),
+        (HEALTHY_PS.replace("warehouse-db|running", "warehouse-db|exited"), {}, None),
+    ],
+    ids=["no view", "none", "no answer", "stopped"],
+)
+def test_status_with_json_and_no_account_in_quarantine(cli, tmp_path, ps, fake, quarantine):
+    # An empty array when the warehouse holds none, also before the first run of the transform,
+    # and null when status could not ask it; neither is a warning.
+    cli.run("init")
+    result = cli.run("status", "--json", FAKE_PS_FILE=ps_file(tmp_path, ps), **fake)
+    found = document(result)
+    assert result.returncode == 0, result.stderr
+    assert found["quarantine"] == quarantine
+    assert not any("quarantine" in text for text in texts(found, "warning"))
+
+
 def test_status_with_json_when_compose_cannot_list_the_services(cli, tmp_path):
     cli.run("init")
     result = cli.run(
@@ -295,6 +355,7 @@ def test_status_with_json_when_docker_does_not_answer(cli):
     found = document(cli.run("status", "--json", FAKE_PS_EXIT="1"))
     assert found["exit_code"] == 1
     assert found["services"] is None
+    assert found["quarantine"] is None
     assert texts(found, "error")[0].startswith("docker compose ps failed")
 
 
@@ -366,3 +427,51 @@ def test_json_string_escapes_quotes_backslashes_and_control_characters(shell):
     assert json.loads(output) == text
     for escaped in ("\\u0001", "\\u001f", "\\t", "\\n", '\\"', "\\\\"):
         assert escaped in output
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_the_accounts_in_quarantine_as_lines_and_as_json(shell):
+    # quarantine_summary and json_quarantine_array in sh and in dash, from the rows of
+    # quarantine_sql: a line and an object for each account, the reasons split at the comma, null
+    # for what status does not show.
+    names = ("say", "warn", "paint", "sgr", "quarantine_summary", "json_quarantine_array")
+    program = "\n".join(
+        [
+            "set -eu",
+            variable_block("JSON_AWK"),
+            "FIELD_SEPARATOR=$(printf '\\037') json_mode=0",
+            *(shell_function(name) for name in names),
+            'quarantine_summary "$1"',
+            'printf "%s\\n" "$quarantine_count"',
+            "json_quarantine_array",
+        ]
+    )
+    rows = QUARANTINE_TWO + "\n\x1f\x1fquarantine\x1f\x1f"
+    result = run_program(shell, program, rows, capture_output=True, timeout=60, check=False)
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.decode("utf-8").splitlines()
+    assert lines[:4] == [
+        "Quarantine: demo_search 1110000001 since 2026-12-18 09:30 UTC, for unknown_currency "
+        "(ADR-0035).",
+        "Quarantine: demo_video 2220000002 since 2026-12-17 06:00 UTC, for negative_measure, "
+        "source_stopped (ADR-0035).",
+        "Quarantine: (a source that is not shown) (an ID that is not shown), for quarantine "
+        "(ADR-0035).",
+        "3",
+    ]
+    assert json.loads(lines[4]) == [
+        {
+            "platform": "demo_search",
+            "account_id": "1110000001",
+            "reasons": ["unknown_currency"],
+            "since": "2026-12-18T09:30:00Z",
+        },
+        {
+            "platform": "demo_video",
+            "account_id": "2220000002",
+            "reasons": ["negative_measure", "source_stopped"],
+            "since": "2026-12-17T06:00:00Z",
+        },
+        {"platform": None, "account_id": None, "reasons": ["quarantine"], "since": None},
+    ]
+    assert b"3 accounts are in quarantine: " in result.stderr
