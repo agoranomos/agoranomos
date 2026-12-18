@@ -200,7 +200,7 @@ def test_the_dry_run_finds_nothing_to_change_after_a_start(env):
 # Whether Metabase records the semantic type of the field of marts.metric_definitions.sql_formula
 # as set, and the type that it shows: the flag semantic_type_set of metabase_field_user_settings,
 # which its analysis reads (update-field-unless-user-set! in src/metabase/sync/util.clj, at the tag
-# v0.64.11.2), and none for no row, as for a field that no PUT set.
+# v0.64.12), and none for no row, as for a field that no PUT set.
 SQL_FORMULA_TYPE = """
 SELECT coalesce(s.semantic_type_set, false), coalesce(f.semantic_type, 'none')
 FROM metabase_field AS f
