@@ -190,7 +190,8 @@ def test_update_at_the_tag_already_stops_the_services_and_runs_up(cli, clone):
     docker = cli.docker_calls()
     first_info = next(n for n, line in enumerate(docker) if line.startswith("info "))
     assert docker.index(STOPPED_IN_LOCAL_MODE) < first_info
-    assert result.returncode == 1
+    # update passes on the code of that up: 3, as its preflight stopped (ADR-0063).
+    assert result.returncode == 3
 
 
 def test_update_without_a_tag_moves_the_branch_to_its_remote_branch(cli, clone):

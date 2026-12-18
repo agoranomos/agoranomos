@@ -739,7 +739,7 @@ def changes_of(
     included, when Metabase already shows it, with no change of its own: Metabase records each
     property of a PUT /api/field/:id as set by a user, and its analysis then leaves the type alone
     (the flag semantic_type_set, which update-field-unless-user-set! in src/metabase/sync/util.clj
-    reads, at the tag v0.64.9.1). Without it, a text column declared with no type that Metabase
+    reads, at the tag v0.64.11.2). Without it, a text column declared with no type that Metabase
     had not analyzed yet became a category at its next analysis. A body that changes nothing stays
     empty, so a start that finds nothing to change sends nothing."""
     body, changes = {}, []

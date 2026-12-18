@@ -53,6 +53,50 @@ MCP_SERVER_NAME=agoranomos-metabase
 # which the SQL removes from every text, with the others.
 FIELD_SEPARATOR=$(printf '\037')
 
+# The exit codes of up, preflight and status, and of restore where it runs the same steps
+# (ADR-0063): 0 when the command is done and 1 when it failed for a cause that has no code of its
+# own, as every command; 2 for a call that the command does not take; 3 when preflight stopped,
+# on Docker, the machine or .env; 4 when the stack did not start; 5 when the stack is up but not
+# complete. metadata diff and ai diff keep their own 0, 1 and 2.
+EXIT_USAGE=2
+EXIT_PREFLIGHT=3
+EXIT_NOT_STARTED=4
+EXIT_INCOMPLETE=5
+
+# The output for agents (ADR-0063): with --json, up, status and preflight print one JSON document
+# on the standard output when they end, whatever ends them. json_begin keeps the standard output
+# as descriptor 3 and sends that of the shell into a temporary file, json_messages, in which every
+# line that the command says to a person becomes a message: a line that say or a tool prints is
+# info, and warn and error_line write their message there as a JSON object after the record
+# separator, which no text of the script holds. json_end, the trap of EXIT, writes the document to
+# descriptor 3. JSON_FORMAT_VERSION changes only when a field of the document is removed or
+# renamed, or changes its type or meaning.
+JSON_FORMAT_VERSION=1
+json_mode=0
+JSON_RECORD=$(printf '\036')
+# The function json of awk: a string as JSON, in quotes, with the quote, the backslash and every
+# control character escaped. It runs in the C locale, so that it reads bytes, and the bytes of a
+# character outside ASCII pass as they are.
+JSON_AWK='
+function json(text,    out, at, char, code) {
+  if (!json_ready) {
+    for (code = 1; code < 32; code++) json_escape[sprintf("%c", code)] = sprintf("\\u%04x", code)
+    json_escape["\""] = "\\\""
+    json_escape["\\"] = "\\\\"
+    json_escape["\n"] = "\\n"
+    json_escape["\t"] = "\\t"
+    json_escape["\r"] = "\\r"
+    json_ready = 1
+  }
+  out = ""
+  for (at = 1; at <= length(text); at++) {
+    char = substr(text, at, 1)
+    out = out ((char in json_escape) ? json_escape[char] : char)
+  }
+  return "\"" out "\""
+}
+'
+
 # The currencies that the sources of the rates give a rate of (ADR-0042), as of 12 November 2026:
 # those of the Bank of Italy and of the National Bank of Kazakhstan, of their answers of that day
 # (tests/unit/fixtures), that are codes of ISO 4217, with their bases EUR and KZT; and EUR with the
@@ -88,11 +132,151 @@ checkpoint_timeout autovacuum_vacuum_cost_limit max_locks_per_transaction max_co
 random_page_cost shm_size"
 
 say() { printf '%s\n' "$*"; }
-warn() { printf '%s %s\n' "$(paint amber 'warning:' 2)" "$*" >&2; }
-error_line() { printf '%s %s\n' "$(paint ember 'error:' 2)" "$*" >&2; }
+# With --json, a warning and an error also go into the document, without their prefix.
+warn() {
+  printf '%s %s\n' "$(paint amber 'warning:' 2)" "$*" >&2
+  [ "${json_mode:-0}" -eq 0 ] || json_record warning "$*"
+}
+error_line() {
+  printf '%s %s\n' "$(paint ember 'error:' 2)" "$*" >&2
+  [ "${json_mode:-0}" -eq 0 ] || json_record error "$*"
+}
 die() {
   error_line "$*"
   exit 1
+}
+# Stop with the exit code $1 and the message of the rest (ADR-0063).
+stop_with() {
+  stop_code=$1
+  shift
+  error_line "$*"
+  exit "$stop_code"
+}
+usage_error() { stop_with "$EXIT_USAGE" "$@"; }
+
+# Print the text $1 as a JSON string.
+json_string() {
+  JSON_TEXT=$1 LC_ALL=C awk "$JSON_AWK"' BEGIN { printf "%s", json(ENVIRON["JSON_TEXT"]) }'
+}
+
+# Add a message of the level $1 (warning or error) and the text $2 to the document of --json. A
+# warning from a pipeline or a subshell lands there too, as it appends to the file.
+json_record() {
+  printf '%s{"level":"%s","text":%s}\n' "$JSON_RECORD" "$1" "$(json_string "$2")" >> "$json_messages" ||
+    true
+}
+
+# Start the output of --json for the command $1 (ADR-0063), before anything is printed.
+json_begin() {
+  json_command=$1
+  json_preflight="" json_services="" json_active="" json_active_known=0 json_addresses=""
+  json_tmp=${TMPDIR:-/tmp}
+  json_messages=$(mktemp "${json_tmp%/}/agoranomos-json.XXXXXX") ||
+    die "could not create a temporary file for --json in ${json_tmp%/}: set TMPDIR to a folder that you can write"
+  exec 3>&1 1>> "$json_messages"
+  json_mode=1
+  trap json_end EXIT
+  # As restore does: an interrupt ends the command, and the trap of EXIT still writes the document.
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+}
+
+# The messages of the document: each line of json_messages, info for a plain line and the object
+# itself after the record separator. An empty line is no message.
+json_messages_array() {
+  LC_ALL=C awk "$JSON_AWK"'
+    index($0, "\036") == 1 { printf "%s%s", separator, substr($0, 2); separator = ","; next }
+    $0 != "" { printf "%s{\"level\":\"info\",\"text\":%s}", separator, json($0); separator = "," }
+  ' "$json_messages"
+}
+
+# The services of the document from the rows of docker compose ps in json_services, one
+# Service|State|Health|ExitCode to a line, and the services of the active profiles in json_active,
+# as wait_healthy keeps them, " a b ". A one-shot job is ready when it exited with 0, and a service
+# when it runs and is healthy or has no health check, as up waits for them. null when no row was
+# read.
+json_services_array() {
+  if [ -z "$json_services" ]; then
+    printf 'null'
+    return 0
+  fi
+  printf '%s\n' "$json_services" |
+    JSON_ACTIVE=$json_active JSON_ACTIVE_KNOWN=$json_active_known LC_ALL=C awk -F '|' "$JSON_AWK"'
+      BEGIN { printf "[" }
+      $1 != "" {
+        if ($1 ~ /-(init|export)$/) ready = $2 == "exited" && $4 == "0"
+        else ready = $2 == "running" && ($3 == "healthy" || $3 == "")
+        if (ENVIRON["JSON_ACTIVE_KNOWN"] != 1) active = "null"
+        else active = index(ENVIRON["JSON_ACTIVE"], " " $1 " ") ? "true" : "false"
+        printf "%s{\"name\":%s,\"state\":%s,\"health\":%s,\"exit_code\":%s,\"ready\":%s,\"active\":%s}",
+          separator, json($1), json($2), ($3 == "" ? "null" : json($3)),
+          ($4 ~ /^[0-9]+$/ ? $4 + 0 : "null"), (ready ? "true" : "false"), active
+        separator = ","
+      }
+      END { printf "]" }'
+}
+
+# The result of preflight in the document, from json_preflight, which cmd_preflight sets once its
+# checks have run: engine|compose|architecture|cpus|memory_mb|problems. null before.
+json_preflight_object() {
+  if [ -z "$json_preflight" ]; then
+    printf 'null'
+    return 0
+  fi
+  IFS='|' read -r json_engine json_compose json_arch json_cpus json_memory json_problems << EOF
+$json_preflight
+EOF
+  printf '{"problems":%s,"docker":{"engine":%s,"compose":%s,"architecture":%s,"cpus":%s,"memory_mb":%s}}' \
+    "$(json_number "$json_problems")" "$(json_optional "$json_engine")" \
+    "$(json_optional "$json_compose")" "$(json_optional "$json_arch")" \
+    "$(json_number "$json_cpus")" "$(json_number "$json_memory")"
+}
+
+# A whole number as JSON, or null for anything else; a text as a JSON string, or null when empty.
+json_number() {
+  case "$1" in
+    '' | *[!0-9]*) printf 'null' ;;
+    *) printf '%s' "$1" | sed 's/^0*\([0-9]\)/\1/' | tr -d '\n' ;;
+  esac
+}
+json_optional() {
+  if [ -z "$1" ]; then printf 'null'; else json_string "$1"; fi
+}
+
+# The trap of EXIT with --json: write the document to the standard output that json_begin kept,
+# with the exit code of the command, remove the file of the messages, and exit with that code.
+json_end() {
+  json_code=$?
+  set +e
+  trap - EXIT INT TERM HUP
+  if [ "$json_code" -eq 0 ]; then json_ok=true; else json_ok=false; fi
+  if server_mode; then json_mode_name=server; else json_mode_name=local; fi
+  json_release=$(sed -n '1{/^[0-9][0-9A-Za-z.+-]*$/p;}' "$ROOT/version.txt" 2> /dev/null)
+  {
+    printf '{"format_version":%s,"command":%s,"exit_code":%s,"ok":%s,"release":%s,"mode":"%s"' \
+      "$JSON_FORMAT_VERSION" "$(json_string "$json_command")" "$json_code" "$json_ok" \
+      "$(json_optional "$json_release")" "$json_mode_name"
+    case "$json_command" in
+      up | preflight) printf ',"preflight":%s' "$(json_preflight_object)" ;;
+    esac
+    case "$json_command" in
+      up | status) printf ',"services":%s' "$(json_services_array)" ;;
+    esac
+    if [ "$json_command" = up ]; then
+      if [ -n "$json_addresses" ]; then
+        printf ',"addresses":{"airflow":%s,"metabase":%s}' \
+          "$(json_string "${json_addresses%%|*}")" "$(json_string "${json_addresses#*|}")"
+      else
+        printf ',"addresses":null'
+      fi
+    fi
+    printf ',"messages":['
+    json_messages_array
+    printf ']}\n'
+  } >&3
+  rm -f "$json_messages"
+  exit "$json_code"
 }
 
 # Colors. A stream gets them only when it is a terminal that has color: the standard output and
@@ -764,7 +948,7 @@ metabase_sql() {
     --tuples-only --no-align --field-separator="$FIELD_SEPARATOR" --set=ON_ERROR_STOP=1 "$@"
 }
 
-# The SQL of the OAuth clients, on the tables of Metabase 0.64.9.1, unchanged since 0.64.1, which
+# The SQL of the OAuth clients, on the tables of Metabase 0.64.11.2, unchanged since 0.64.1, which
 # are not an API: the stack tests check them (ADR-0031). The live tokens: those that are not
 # revoked and whose expiry, in milliseconds since 1970, is to come; a refresh token without one does
 # not expire. A text that a client or a person gave, such as the name of a client, loses its
@@ -1097,16 +1281,17 @@ cmd_preflight() {
   for option in "$@"; do
     case "$option" in
       --force) force=1 ;;
-      *) die "unknown option: $option" ;;
+      --json) ;;
+      *) usage_error "unknown option: $option (preflight takes --force and --json)" ;;
     esac
   done
   problems=0
-  command -v docker > /dev/null 2>&1 || die "Docker is not installed: see https://docs.docker.com/get-started/get-docker/"
+  command -v docker > /dev/null 2>&1 || stop_with "$EXIT_PREFLIGHT" "Docker is not installed: see https://docs.docker.com/get-started/get-docker/"
   # The last field is the type of the image store: io.containerd.snapshotter.v1 on the containerd image
   # store, and nothing on the classic one.
   info=$(docker info --format '{{.ServerVersion}}|{{.Architecture}}|{{.NCPU}}|{{.MemTotal}}|{{.DockerRootDir}}|{{range .DriverStatus}}{{if eq (index . 0) "driver-type"}}{{index . 1}}{{end}}{{end}}' 2> /dev/null) || info=""
   if [ -z "${info%%|*}" ]; then
-    die "Docker is not running, or this user cannot use it: start Docker Desktop, or on Linux add the user to the docker group"
+    stop_with "$EXIT_PREFLIGHT" "Docker is not running, or this user cannot use it: start Docker Desktop, or on Linux add the user to the docker group"
   fi
   IFS='|' read -r server_version arch ncpu mem_total docker_root image_store << EOF
 $info
@@ -1425,8 +1610,10 @@ EOF
       warn "cannot check whether the ports are free: install ss (iproute2), netstat or lsof"
     fi
   fi
+  # What --json shows of the checks (ADR-0063).
+  json_preflight="$server_version|${compose_version#v}|$arch|$ncpu|$mem_mb|$problems"
   if [ "$problems" -gt 0 ]; then
-    die "preflight found $problems problem(s)"
+    stop_with "$EXIT_PREFLIGHT" "preflight found $problems problem(s)"
   fi
   say "$(paint ok 'Preflight passed:' 1) Docker $server_version, Compose ${compose_version#v}, $arch, $ncpu CPUs, $mem_mb MB of memory."
 }
@@ -1467,11 +1654,14 @@ wait_healthy() {
   demo_said=0
   say "Waiting until every service is healthy (at most $timeout seconds)..."
   active=$(compose config --services) ||
-    die "docker compose config failed; the error above names the cause"
+    stop_with "$EXIT_NOT_STARTED" "docker compose config failed; the error above names the cause"
   active=" $(printf '%s' "$active" | tr '\n' ' ') "
+  json_active=$active json_active_known=1
   while :; do
     states=$(compose ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}') ||
-      die "docker compose ps failed; the error above names the cause, and Docker may have stopped"
+      stop_with "$EXIT_NOT_STARTED" "docker compose ps failed; the error above names the cause, and Docker may have stopped"
+    # What --json shows of the services: the last look (ADR-0063).
+    json_services=$states
     pending="" failed="" killed="" seen="" stale_backup=0 backup_down=""
     while IFS='|' read -r service state health exit_code; do
       [ -n "$service" ] || continue
@@ -1518,7 +1708,7 @@ EOF
       for service in $failed; do
         warn "$(failed_service "$service")"
       done
-      die "the stack did not start"
+      stop_with "$EXIT_NOT_STARTED" "the stack did not start"
     fi
     if [ -z "$pending" ]; then
       [ "$stale_backup" -eq 0 ] ||
@@ -1551,7 +1741,7 @@ EOF
     esac
     if [ $(($(date +%s) - started)) -ge "$limit" ]; then
       [ -z "$failed" ] || warn "$(failed_service demo-init)"
-      die "still waiting after $limit seconds for:$pending (see ./agoranomos status)"
+      stop_with "$EXIT_NOT_STARTED" "still waiting after $limit seconds for:$pending (see ./agoranomos status)"
     fi
     sleep "$interval"
   done
@@ -1561,6 +1751,12 @@ EOF
 # server mode the site, with Airflow on the server only, through an SSH tunnel.
 print_addresses() {
   airflow_port=$(setting AIRFLOW_PORT 8080)
+  # What --json shows of the addresses (ADR-0063): Airflow|Metabase.
+  if server_mode; then
+    json_addresses="http://127.0.0.1:$airflow_port|$(setting AGORANOMOS_SITE_URL '')"
+  else
+    json_addresses="http://127.0.0.1:$airflow_port|http://127.0.0.1:$(setting METABASE_PORT 3000)"
+  fi
   if server_mode; then
     say "$(paint mute 'Airflow:' 1)  $(paint amber "http://127.0.0.1:$airflow_port" 1) on this server; from your machine: ssh -L $airflow_port:127.0.0.1:$airflow_port <user>@<server>"
     say "$(paint mute 'Metabase:' 1) $(paint amber "$(setting AGORANOMOS_SITE_URL '')" 1)"
@@ -1656,7 +1852,7 @@ start_stack() {
     ipv6_hint="; if the error above is about IPv6 or ip6tables, set AGORANOMOS_IPV6=false in .env and run ./agoranomos up again (ADR-0023)"
   fi
   compose up --detach --remove-orphans < /dev/null ||
-    die "docker compose could not start the stack; the error above names the cause, and ./agoranomos status and ./agoranomos logs <service> show more$ipv6_hint"
+    stop_with "$EXIT_NOT_STARTED" "docker compose could not start the stack; the error above names the cause, and ./agoranomos status and ./agoranomos logs <service> show more$ipv6_hint"
   wait_healthy
   print_addresses
   check_certificate
@@ -1734,11 +1930,11 @@ cmd_up() {
   # a .env behind.
   for option in "$@"; do
     case "$option" in
-      --force) ;;
-      *) die "unknown option: $option" ;;
+      --force | --json) ;;
+      *) usage_error "unknown option: $option (up takes --force and --json)" ;;
     esac
   done
-  print_banner
+  [ "$json_mode" -eq 1 ] || print_banner
   cmd_init
   cmd_preflight "$@"
   remove_leftover_services
@@ -1755,7 +1951,7 @@ cmd_up() {
   fi
   # Only demo-init failed: Airflow and Metabase run, and its log names what to look at in them. up
   # still fails, so that a start that is not complete never passes as one.
-  [ "$demo_failed" -eq 0 ] || die "the stack is up, but the demo is not ready"
+  [ "$demo_failed" -eq 0 ] || stop_with "$EXIT_INCOMPLETE" "the stack is up, but the demo is not ready"
   say "$(paint ok 'The stack is up.' 1) ./agoranomos status shows every service."
   # What marts-init warns about, such as the days whose rates the core cannot give in a new
   # reporting currency (ADR-0042), and what metabase-init warns about, with the groups of the setup
@@ -1774,7 +1970,7 @@ cmd_up() {
       warn "could not read the OAuth clients from the database of Metabase: the error above says why"
   fi
   [ "$oauth_failed" -eq 0 ] ||
-    die "the stack is up, but the OAuth clients of Metabase are not deleted, as the level off asks (ADR-0031): the error above says why. ./agoranomos ai set off deletes them"
+    stop_with "$EXIT_INCOMPLETE" "the stack is up, but the OAuth clients of Metabase are not deleted, as the level off asks (ADR-0031): the error above says why. ./agoranomos ai set off deletes them"
   [ -z "$deleted_line" ] || say "$deleted_line"
   say "$(ai_servers_summary)"
   if [ "$(setting METABASE_AI_LEVEL off)" = off ]; then
@@ -1809,7 +2005,7 @@ airflow-worker ai backup"
 # ended. Once update runs up, the exit code of up is its own.
 UPDATE_PAUSED=10
 
-# The DAG runs that the stop of the scheduler would cut, in the database of Airflow 3.4.0, as of
+# The DAG runs that the stop of the scheduler would cut, in the database of Airflow 3.4.1, as of
 # December 2026 (the tables dag_run and dag of airflow-core, whose states are those of
 # DagRunState): those that run, and those that wait in the queue of a DAG that is not paused,
 # which the scheduler would start in a moment. A queued run of a paused DAG waits for its unpause,
@@ -1958,9 +2154,27 @@ cmd_update() {
 # own for {{.Health}} is not possible: as of Compose 5.5.1 (October 2026), a table has no header
 # for it and prints <no value>.
 cmd_status() {
-  [ "$#" -eq 0 ] || die "status takes no options"
-  status_table=$(compose ps --all --format 'table {{.Service}}\t{{.State}}\t{{.Status}}')
-  [ -z "$status_table" ] || printf '%s\n' "$status_table"
+  for option in "$@"; do
+    case "$option" in
+      --json) ;;
+      *) usage_error "unknown option: $option (status takes --json)" ;;
+    esac
+  done
+  if [ "$json_mode" -eq 1 ]; then
+    # With --json the services are a field of the document, with the services of the active
+    # profiles marked, and not a table (ADR-0063). The lines below look for the state of
+    # warehouse-db by the first two words of its row, and for the health of the backup service in
+    # its Status column, so status_table holds the same rows with blanks between the fields.
+    json_services=$(compose ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}|{{.Status}}') ||
+      die "docker compose ps failed; the error above names the cause, and Docker may not be running"
+    if json_active=$(compose config --services 2> /dev/null); then
+      json_active=" $(printf '%s' "$json_active" | tr '\n' ' ') " json_active_known=1
+    fi
+    status_table=$(printf '%s\n' "$json_services" | tr '|' ' ')
+  else
+    status_table=$(compose ps --all --format 'table {{.Service}}\t{{.State}}\t{{.Status}}')
+    [ -z "$status_table" ] || printf '%s\n' "$status_table"
+  fi
   warehouse_db_status
   migrations_status
   rates_status
@@ -2737,7 +2951,7 @@ Check out the release that took it and restore there, or pass --force if you kno
   start_stack
   restore_phase=started
   trap - EXIT INT TERM HUP
-  [ "$demo_failed" -eq 0 ] || die "the databases are restored and the stack is up, but the demo is not ready"
+  [ "$demo_failed" -eq 0 ] || stop_with "$EXIT_INCOMPLETE" "the databases are restored and the stack is up, but the demo is not ready"
   say "$(paint ok 'The stack is up.' 1) ./agoranomos status shows every service."
 }
 
@@ -3229,11 +3443,11 @@ Usage: ./agoranomos <command> [options]
 
 Commands:
   init          Create .env from .env.example and generate the secrets that are empty (--server <domain>: turn server mode on)
-  preflight     Check that this machine can run the stack (--force: warn about low resources instead of stopping)
-  up            Run init and preflight, take a backup when migrations of the core wait, start the stack and wait until it is healthy (--force as for preflight)
+  preflight     Check that this machine can run the stack (--force: warn about low resources instead of stopping; --json: print a JSON document)
+  up            Run init and preflight, take a backup when migrations of the core wait, start the stack and wait until it is healthy (--force, --json as for preflight)
   down          Stop the stack; the data stays in its Docker volumes
   update        update [<tag>]: stop the services of Airflow, check out a release (or pull the branch), run init and up (--force, --stop-runs, --yes)
-  status        Show the state and health of every service, and the last backups
+  status        Show the state and health of every service, and the last backups (--json as for preflight)
   backup        Take a backup of the databases now, into the backups folder
   restore       restore <backup>: put the databases back as a backup has them (--only, --yes, --force)
   logs          Show the logs: the last 200 lines, or pass options and services to docker compose logs
@@ -3251,9 +3465,21 @@ EOF
 }
 
 main() {
-  detect_colors
   command=${1:-help}
   if [ "$#" -gt 0 ]; then shift; fi
+  # --json, before anything is printed and before the colors, which then follow the file of the
+  # messages, a file and no terminal, so that no text of the document holds an escape code.
+  case "$command" in
+    up | status | preflight)
+      for option in "$@"; do
+        if [ "$option" = --json ]; then
+          json_begin "$command"
+          break
+        fi
+      done
+      ;;
+  esac
+  detect_colors
   case "$command" in
     init) cmd_init "$@" ;;
     preflight) cmd_preflight "$@" ;;
@@ -3272,7 +3498,7 @@ main() {
     help | -h | --help) cmd_help ;;
     *)
       usage >&2
-      die "unknown command: $command"
+      usage_error "unknown command: $command"
       ;;
   esac
 }

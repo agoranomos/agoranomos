@@ -108,3 +108,4 @@ agoranomos is pre-alpha. A record states a decision, and the components it descr
 | [0060](0060-compare-impressions-and-spend-in-g0a.md) | Compare the impressions and the spend in G0a, and give Google Ads a share of its own | accepted | 2026-12-03 |
 | [0061](0061-supersede-a-part-of-a-record.md) | Supersede a part of a record, and keep the rest of it accepted | accepted | 2026-12-11 |
 | [0062](0062-enforce-contracts-on-the-marts-alone.md) | Enforce the contracts of dbt on the marts alone, and test each fact for its partitions | proposed | 2026-12-13 |
+| [0063](0063-give-the-script-a-json-output-and-exit-codes-for-agents.md) | Give the script a JSON output and exit codes for agents | proposed | 2026-12-13 |

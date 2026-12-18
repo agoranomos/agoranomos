@@ -131,7 +131,7 @@ x-airflow: &airflow
       condition: service_completed_successfully
 
 # The health check of the DAG processor and of the triggerer, which have no health server in Airflow
-# 3.4.0: it passes while the job of the type that it gets as its argument runs in this container and
+# 3.4.1: it passes while the job of the type that it gets as its argument runs in this container and
 # has sent a heartbeat in the last 30 seconds, as airflow jobs check would say. Each job sends one
 # every 5 seconds, and Airflow records the host name of the container with it. The check reads the
 # job table of the metadata database with psycopg2 and does not import Airflow, which airflow jobs
@@ -158,7 +158,7 @@ services:
   # of the image then skips what needs root (a chown of the data directory and a switch of user),
   # and a new volume belongs to postgres already, as the folder of the image that it starts from.
   warehouse-db:
-    image: postgres:18.6-trixie@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     profiles: [core]
     restart: unless-stopped
     user: postgres
@@ -227,7 +227,7 @@ services:
     logging: *logging
 
   platform-db:
-    image: postgres:18.6-trixie@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     profiles: [core]
     restart: unless-stopped
     user: postgres
@@ -259,7 +259,7 @@ services:
 
   # Creates or updates the roles, databases and schemas of both instances on every start.
   db-init:
-    image: postgres:18.6-trixie@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     profiles: [core]
     restart: "no"
     user: postgres
@@ -400,7 +400,10 @@ services:
         # it has the role Viewer alone and the password of .env, set again on every start, so that a
         # role or a password changed in the Airflow UI goes back; while it is off, the user is
         # deleted. This goes through the security manager of the FAB provider and not through the
-        # CLI, which would write the password into the audit log of Airflow.
+        # CLI, which would write the password into the audit log of Airflow. The password is set
+        # only when it differs from that of .env: from FAB provider 3.12.0 (in the image of Airflow
+        # 3.4.1, as of December 2026), setting it, also to the same value, ends the tokens that the
+        # user holds, and an MCP session open over a start would get 401 until it signs in again.
         from airflow.providers.fab.auth_manager.cli_commands.utils import get_application_builder
 
         with get_application_builder() as appbuilder:
@@ -418,8 +421,9 @@ services:
                 else:
                     ai_user.roles = [viewer]
                     ai_user.active = True
-                    if not security.update_user(ai_user) or not security.reset_password(
-                        ai_user.id, password
+                    if not security.update_user(ai_user) or (
+                        not security.check_password("ai", password)
+                        and not security.reset_password(ai_user.id, password)
                     ):
                         raise SystemExit("could not update the Airflow user ai")
                 print('The Airflow user "ai" has the role Viewer')
@@ -437,7 +441,7 @@ services:
         # history is manual, which db clean does not keep, and demo-init would run the pipeline
         # again without it: so the call leaves out the rows of that DAG. It still cleans the rows
         # of no DAG, such as those of log and job, and the tables that reach their DAG through
-        # another, such as deadline and task_reschedule (Airflow 3.4.0). task_instance holds the
+        # another, such as deadline and task_reschedule (Airflow 3.4.1). task_instance holds the
         # earlier tries of a task too, and xcom_v1 the XComs from before Airflow 3.4.0. A table that
         # a later Airflow adds is not cleaned until it is listed here: compare the list with airflow
         # db clean --help at an upgrade of Airflow. A failure leaves the rows to the next start and
@@ -605,7 +609,7 @@ services:
         condition: service_completed_successfully
 
   metabase:
-    image: metabase/metabase:v0.64.9.1@sha256:8dae9b3d4cf26d1442dadc589b115449b1652a69bbeb33d5dac74bbc51bc88ff
+    image: metabase/metabase:v0.64.11.2@sha256:f4c3c950b0cf1daaac3acff7cf8e1ada097718ec027b67012fd964161e09e2de
     profiles: [core]
     restart: unless-stopped
     # The user that the entrypoint of the image would create and switch to, from the first process,
@@ -618,7 +622,7 @@ services:
       # Java gives its heap a quarter of the memory limit unless it is told otherwise, which would
       # leave Metabase short: half of the limit goes to the heap, and the other half holds what
       # Java needs besides, about 0.5 GiB for Metabase 0.64.1 (classes, threads and buffers), as
-      # measured on 8 October 2026; 0.64.9.1, with a newer Clojure, is not measured yet.
+      # measured on 8 October 2026; 0.64.11.2, with a newer Clojure, is not measured yet.
       JAVA_OPTS: -XX:MaxRAMPercentage=50
       MB_DB_TYPE: postgres
       MB_DB_HOST: platform-db
@@ -640,7 +644,7 @@ services:
       # The anonymous statistics. From 0.64.5 the same switch also keeps Metabase from sending
       # events to Metabase Track, and its relay for the embedding SDK, /api/metaplow-proxy, then
       # answers 503 and forwards nothing (src/metabase/analytics/settings.clj and
-      # analytics/api/metaplow_proxy.clj at the tag v0.64.9.1).
+      # analytics/api/metaplow_proxy.clj at the tag v0.64.11.2).
       MB_ANON_TRACKING_ENABLED: "false"
       MB_CHECK_FOR_UPDATES: "false"
       # A connection of Metabase to a database may go to a private network, where the warehouse
@@ -652,11 +656,11 @@ services:
       # The GeoJSON files of custom maps, which an admin names by their URL: public addresses only,
       # as Metabase 0.64.1 always did. 0.64.9 added the setting, with allow-private by default on a
       # self-hosted Metabase, which would let a map fetch from the private networks of the stack
-      # (src/metabase/geojson/settings.clj at the tag v0.64.9.1).
+      # (src/metabase/geojson/settings.clj at the tag v0.64.11.2).
       MB_GEOJSON_ALLOWED_NETWORKS: external-only
       # Passwords and sessions on the internet (ADR-0019): ./agoranomos init --server sets passwords
       # of at least 15 characters, strong-enough, for new and changed passwords, and a sign-out after
-      # 24 hours without activity. Local mode keeps the defaults of Metabase 0.64.9.1: normal, 6
+      # 24 hours without activity. Local mode keeps the defaults of Metabase 0.64.11.2: normal, 6
       # characters and a digit, and no timeout, which an empty MB_SESSION_TIMEOUT gives, because
       # Metabase reads an empty variable as unset.
       MB_PASSWORD_COMPLEXITY: ${METABASE_PASSWORD_COMPLEXITY:-normal}
@@ -708,7 +712,7 @@ services:
       # below answers it.
       MB_SEND_EMAIL_ON_FIRST_LOGIN_FROM_NEW_DEVICE: "false"
       # The log of the queries that Metabase runs, query_execution, keeps 90 days and not the 720
-      # of Metabase (ADR-0044). Metabase 0.64.9.1 takes the setting from the environment alone, at 30
+      # of Metabase (ADR-0044). Metabase 0.64.11.2 takes the setting from the environment alone, at 30
       # days at least, and does not show it in its API. This image writes neither audit_log nor
       # view_log, which the setting covers too. query_execution is partitioned by month, and once
       # it is all on partitions a month goes whole when it ends before the limit: a row stays 90
@@ -1075,7 +1079,7 @@ services:
   # table and write none (postgres/*.sql). Its health check fails when there is no good backup in the
   # last 26 hours, which ./agoranomos up and status report without stopping the stack.
   backup:
-    image: postgres:18.6-trixie@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     profiles: [ops]
     restart: unless-stopped
     user: "${AGORANOMOS_UID:-1000}:${AGORANOMOS_GID:-1000}"

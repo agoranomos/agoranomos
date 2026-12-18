@@ -109,6 +109,7 @@ nav = [
     { "ADR-0060: Compare the impressions and the spend in G0a, and give Google Ads a share of its own" = "adr/0060-compare-impressions-and-spend-in-g0a.md" },
     { "ADR-0061: Supersede a part of a record, and keep the rest of it accepted" = "adr/0061-supersede-a-part-of-a-record.md" },
     { "ADR-0062: Enforce the contracts of dbt on the marts alone, and test each fact for its partitions" = "adr/0062-enforce-contracts-on-the-marts-alone.md" },
+    { "ADR-0063: Give the script a JSON output and exit codes for agents" = "adr/0063-give-the-script-a-json-output-and-exit-codes-for-agents.md" },
   ] },
 ]
 

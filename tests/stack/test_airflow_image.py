@@ -227,9 +227,9 @@ def test_every_package_of_airflow_is_pinned(service):
 
 # The requirements that the installed distributions declare for the packages named in its
 # arguments, and that the installed version of such a package does not meet. pip check skips a
-# requirement behind an extra, such as litellm<1.86.0 of google-cloud-aiplatform[evaluation], so
-# the probe evaluates each marker for every extra that an installed distribution asks of the one
-# that declares it, to a fixed point. It prints names, versions and ranges.
+# requirement behind an extra, which holds only when another installed distribution asks for that
+# extra, so the probe evaluates each marker for every extra that an installed distribution asks of
+# the one that declares it, to a fixed point. It prints names, versions and ranges.
 RANGES_PROBE = """
 import importlib.metadata as m, json, sys
 

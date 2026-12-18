@@ -1515,8 +1515,8 @@ class Warehouse:
     of these readers but SELECT FROM without columns, which PostgreSQL allows, and which the
     stand-in reads as SELECT 1 FROM. A day goes in and comes back as a date."""
 
-    def __init__(self):
-        self.db = sqlite3.connect(":memory:")
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
         for schema in ("core", "raw_google_ads"):
             self.db.execute(f"ATTACH DATABASE ':memory:' AS {schema}")
         self.db.execute(
@@ -1752,14 +1752,14 @@ def test_the_readers_of_the_watermarks_leave_the_intraday_loads_out(ads):
     ) in queries
 
 
-def test_a_stop_of_120_days_still_closes_by_itself_after_an_intraday_load(ads):
+def test_a_stop_of_120_days_still_closes_by_itself_after_an_intraday_load(ads, sqlite_db):
     # ADR-0051: the core accepted the whole days of the account in Berlin up to 30 June, then the
     # loads stopped for 120 days, and on the first day back an intraday load of 29 October came
     # first, which the core accepted, in core.loads and in the journal. The last accepted day stays
     # 30 June, so the daily window starts on 3 April, the day after the oldest that the load of 30
     # June read at the age of 90 days, and not 90 days back, which would lose 120 days.
     module, state, made, extensions = ads
-    warehouse = Warehouse()
+    warehouse = Warehouse(sqlite_db)
     berlin = "2222222222"
     warehouse.load("1751328000.1", berlin, date(2026, 4, 2), date(2026, 6, 30))
     warehouse.load("1761696000.2", berlin, date(2026, 10, 29), date(2026, 10, 29), "intraday")
@@ -1782,12 +1782,12 @@ def test_a_stop_of_120_days_still_closes_by_itself_after_an_intraday_load(ads):
     assert warehouse(query.replace(" AND kind <> 'intraday'", "")) == [(berlin, date(2026, 10, 29))]
 
 
-def test_the_history_leaves_an_account_that_only_intraday_loads_took_without_a_gap(ads):
+def test_the_history_leaves_an_account_that_only_intraday_loads_took_without_a_gap(ads, sqlite_db):
     # ADR-0051: the windows of the plan of the history are those of the whole loads; an intraday
     # load of an account that no whole load took does not make it look like one that lacks every
     # day before today.
     module, state, _, extensions = ads
-    warehouse = Warehouse()
+    warehouse = Warehouse(sqlite_db)
     warehouse.load("1761600000.1", "2222222222", date(2026, 7, 31), date(2026, 10, 28))
     warehouse.load("1761696000.2", "1111111111", date(2026, 10, 28), date(2026, 10, 28), "intraday")
     state.update(warehouse=warehouse)
