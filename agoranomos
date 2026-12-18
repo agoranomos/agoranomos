@@ -64,13 +64,11 @@ date_outside_window totals_differ empty_window spend_fall source_stopped"
 # (ADR-0063): 0 when the command is done and 1 when it failed for a cause that has no code of its
 # own, as every command; 2 for a call that the command does not take; 3 when preflight stopped,
 # on Docker, the machine or .env; 4 when the stack did not start; 5 when the stack is up but not
-# complete; and 6 when status is done and an account is in quarantine (ADR-0035), the one warning
-# that has a code. metadata diff and ai diff keep their own 0, 1 and 2.
+# complete. metadata diff and ai diff keep their own 0, 1 and 2.
 EXIT_USAGE=2
 EXIT_PREFLIGHT=3
 EXIT_NOT_STARTED=4
 EXIT_INCOMPLETE=5
-EXIT_QUARANTINE=6
 
 # The output for agents (ADR-0063): with --json, up, status and preflight print one JSON document
 # on the standard output when they end, whatever ends them. json_begin keeps the standard output
@@ -2217,7 +2215,6 @@ cmd_status() {
   rates_status
   quarantine_status
   backup_status
-  [ "$quarantine_count" -eq 0 ] || exit "$EXIT_QUARANTINE"
 }
 
 # What status says about the warehouse (ADR-0040): the memory limit of warehouse-db and the

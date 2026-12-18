@@ -240,9 +240,9 @@ def test_an_account_that_fails_its_checks_stays_out_and_the_others_go_on(
         reasons = sorted(row[2] for row in answer["data"]["rows"])
         assert reasons == ["missing_rate", "negative_measure", "source_stopped", "unknown_currency"]
         # ./agoranomos status names each account with its source, the codes of its reasons and
-        # since when, warns, and exits with 6, the code of a warning; never what the check refused.
+        # since when, and warns; it is done, so it exits with 0. Never what the check refused.
         shown = status()
-        assert shown.returncode == 6, shown.returncode
+        assert shown.returncode == 0, shown.returncode
         for platform, account, codes in [
             ("demo_search", BAD.account_id, "unknown_currency"),
             ("demo_social", UNRATED.account_id, "missing_rate"),
@@ -253,10 +253,10 @@ def test_an_account_that_fails_its_checks_stays_out_and_the_others_go_on(
         assert "warning: 3 accounts are in quarantine: " in shown.stderr
         assert "ZZZ" not in shown.stdout + shown.stderr
         assert "campaign_stats:" not in shown.stdout + shown.stderr
-        # And --json as a field, with the same code.
+        # And --json as a field.
         found = status("--json")
         document = json.loads(found.stdout)
-        assert (found.returncode, document["exit_code"], document["ok"]) == (6, 6, False)
+        assert (found.returncode, document["exit_code"], document["ok"]) == (0, 0, True)
         assert [
             (held["platform"], held["account_id"], held["reasons"])
             for held in document["quarantine"]

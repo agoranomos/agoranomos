@@ -63,8 +63,7 @@ def test_long_running_services_are_healthy():
 def test_status_with_json_finds_every_service_ready(env):
     # The output for agents (ADR-0063) on a real stack: what status --json says of each service
     # agrees with docker compose ps, and each service of the stack is ready and active. The output
-    # holds no value of .env. It exits with 6 while an account is in quarantine (ADR-0035), as a
-    # test before this one on the same stack can leave one; test_quarantine.py checks that.
+    # holds no value of .env.
     result = subprocess.run(
         [str(REPO_ROOT / "agoranomos"), "status", "--json"],
         cwd=REPO_ROOT,
@@ -75,15 +74,10 @@ def test_status_with_json_finds_every_service_ready(env):
     )
     found = leaked(secrets(env), [result.stdout, result.stderr])
     assert not found, f"the output of status --json holds the values of {found}"
+    assert result.returncode == 0, f"status --json exited with {result.returncode}"
     document = json.loads(result.stdout)
-    expected = 6 if document["quarantine"] else 0
-    assert result.returncode == expected, f"status --json exited with {result.returncode}"
     assert document["format_version"] == 1
-    assert (document["command"], document["exit_code"], document["ok"]) == (
-        "status",
-        expected,
-        expected == 0,
-    )
+    assert (document["command"], document["exit_code"], document["ok"]) == ("status", 0, True)
     assert document["mode"] == ("server" if SERVER else "local")
     listed = {service["name"]: service for service in document["services"]}
     running = containers()

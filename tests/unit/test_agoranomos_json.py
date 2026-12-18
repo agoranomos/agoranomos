@@ -287,16 +287,16 @@ def test_status_with_json_lists_the_services_and_says_the_rest_as_messages(cli, 
     assert not any(text.startswith("SERVICE") for text in texts(found, "info"))
 
 
-def test_status_with_json_names_the_accounts_in_quarantine_and_ends_with_6(cli, tmp_path):
+def test_status_with_json_names_the_accounts_in_quarantine(cli, tmp_path):
     # ADR-0035 and #591: an object for each account, with the codes of its reasons and since when
-    # in ISO 8601, a warning among the messages, and the exit code of a warning.
+    # in ISO 8601, and a warning among the messages; status is done, so it ends with 0.
     cli.run("init")
     rows = QUARANTINE_TWO + "\n\x1f\x1fquarantine\x1f\x1f"
     result = cli.run(
         "status", "--json", FAKE_PS_FILE=ps_file(tmp_path, HEALTHY_PS), FAKE_QUARANTINE_OUTPUT=rows
     )
     found = document(result)
-    assert (result.returncode, found["ok"]) == (6, False), result.stderr
+    assert (result.returncode, found["ok"]) == (0, True), result.stderr
     assert found["quarantine"] == [
         {
             "platform": "demo_search",
@@ -329,9 +329,7 @@ def test_status_with_json_names_the_accounts_in_quarantine_and_ends_with_6(cli, 
     ],
     ids=["no view", "none", "no answer", "stopped"],
 )
-def test_status_with_json_and_no_account_in_quarantine_ends_with_0(
-    cli, tmp_path, ps, fake, quarantine
-):
+def test_status_with_json_and_no_account_in_quarantine(cli, tmp_path, ps, fake, quarantine):
     # An empty array when the warehouse holds none, also before the first run of the transform,
     # and null when status could not ask it; neither is a warning.
     cli.run("init")

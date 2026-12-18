@@ -6547,9 +6547,9 @@ QUARANTINE_WARNING = (
 )
 
 
-def test_status_names_an_account_in_quarantine_and_exits_with_6(cli, tmp_path):
+def test_status_names_an_account_in_quarantine_and_warns(cli, tmp_path):
     # ADR-0035 and #591: the account, its source, the code of its reason and since when, after the
-    # rates and before the backups, with a warning, and the exit code of a warning (ADR-0063).
+    # rates and before the backups, with a warning; status is done, so it exits with 0 (ADR-0063).
     cli.run("init")
     result = cli.run(
         "status",
@@ -6557,7 +6557,7 @@ def test_status_names_an_account_in_quarantine_and_exits_with_6(cli, tmp_path):
         FAKE_RATES_OUTPUT="built",
         FAKE_QUARANTINE_OUTPUT=QUARANTINE_ONE,
     )
-    assert result.returncode == 6, result.stderr
+    assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
     at = lines.index(QUARANTINE_ONE_LINE)
     assert lines[at - 1].startswith("Rates:")
@@ -6579,7 +6579,7 @@ def test_status_names_each_account_in_quarantine_with_its_reasons(cli, tmp_path)
         FAKE_PS_FILE=ps_file(tmp_path, STATUS_TABLE),
         FAKE_QUARANTINE_OUTPUT=QUARANTINE_TWO,
     )
-    assert result.returncode == 6, result.stderr
+    assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
     at = lines.index(QUARANTINE_ONE_LINE)
     assert lines[at + 1] == (
@@ -6601,7 +6601,7 @@ def test_status_shows_an_account_without_since_or_with_an_id_that_is_not_plain(c
     result = cli.run(
         "status", FAKE_PS_FILE=ps_file(tmp_path, STATUS_TABLE), FAKE_QUARANTINE_OUTPUT=rows
     )
-    assert result.returncode == 6, result.stderr
+    assert result.returncode == 0, result.stderr
     assert (
         "Quarantine: (a source that is not shown) (an ID that is not shown), for quarantine "
         "(ADR-0035)."
