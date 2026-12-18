@@ -53,15 +53,24 @@ MCP_SERVER_NAME=agoranomos-metabase
 # which the SQL removes from every text, with the others.
 FIELD_SEPARATOR=$(printf '\037')
 
+# The codes of the reasons for which a run of the transform holds an account in quarantine
+# (ADR-0035), as quarantine_reasons() of dbt/macros/quarantine.sql returns them, which a unit test
+# compares. status shows another reason as quarantine, as the watcher does.
+QUARANTINE_REASONS="load_failed unknown_account duplicate_key missing_key invalid_id
+unknown_currency unknown_time_zone missing_rate too_many_decimals missing_measure negative_measure
+date_outside_window totals_differ empty_window spend_fall source_stopped"
+
 # The exit codes of up, preflight and status, and of restore where it runs the same steps
 # (ADR-0063): 0 when the command is done and 1 when it failed for a cause that has no code of its
 # own, as every command; 2 for a call that the command does not take; 3 when preflight stopped,
 # on Docker, the machine or .env; 4 when the stack did not start; 5 when the stack is up but not
-# complete. metadata diff and ai diff keep their own 0, 1 and 2.
+# complete; and 6 when status is done and an account is in quarantine (ADR-0035), the one warning
+# that has a code. metadata diff and ai diff keep their own 0, 1 and 2.
 EXIT_USAGE=2
 EXIT_PREFLIGHT=3
 EXIT_NOT_STARTED=4
 EXIT_INCOMPLETE=5
+EXIT_QUARANTINE=6
 
 # The output for agents (ADR-0063): with --json, up, status and preflight print one JSON document
 # on the standard output when they end, whatever ends them. json_begin keeps the standard output
@@ -170,6 +179,7 @@ json_record() {
 json_begin() {
   json_command=$1
   json_preflight="" json_services="" json_active="" json_active_known=0 json_addresses=""
+  json_quarantine="" json_quarantine_known=0
   json_tmp=${TMPDIR:-/tmp}
   json_messages=$(mktemp "${json_tmp%/}/agoranomos-json.XXXXXX") ||
     die "could not create a temporary file for --json in ${json_tmp%/}: set TMPDIR to a folder that you can write"
@@ -212,6 +222,32 @@ json_services_array() {
         printf "%s{\"name\":%s,\"state\":%s,\"health\":%s,\"exit_code\":%s,\"ready\":%s,\"active\":%s}",
           separator, json($1), json($2), ($3 == "" ? "null" : json($3)),
           ($4 ~ /^[0-9]+$/ ? $4 + 0 : "null"), (ready ? "true" : "false"), active
+        separator = ","
+      }
+      END { printf "]" }'
+}
+
+# The accounts in quarantine of the document of status (ADR-0035), from the rows of quarantine_sql
+# in json_quarantine, which quarantine_status keeps, one platform, account, reasons, since and
+# since in ISO 8601 to a line, separated by FIELD_SEPARATOR, the reasons by a comma: an object for
+# each account, with null for a name or an ID that status does not show and for an unknown since.
+# An empty array when the warehouse holds none, also before the first run of the transform, and
+# null when status could not ask the warehouse (json_quarantine_known 0).
+json_quarantine_array() {
+  if [ "$json_quarantine_known" -ne 1 ]; then
+    printf 'null'
+    return 0
+  fi
+  printf '%s\n' "$json_quarantine" |
+    LC_ALL=C awk -F "$FIELD_SEPARATOR" "$JSON_AWK"'
+      function optional(text) { return text == "" ? "null" : json(text) }
+      BEGIN { printf "[" }
+      NF >= 5 {
+        count = split($3, reasons, ",")
+        listed = ""
+        for (at = 1; at <= count; at++) listed = listed (at > 1 ? "," : "") json(reasons[at])
+        printf "%s{\"platform\":%s,\"account_id\":%s,\"reasons\":[%s],\"since\":%s}",
+          separator, optional($1), optional($2), listed, optional($5)
         separator = ","
       }
       END { printf "]" }'
@@ -263,6 +299,7 @@ json_end() {
     case "$json_command" in
       up | status) printf ',"services":%s' "$(json_services_array)" ;;
     esac
+    [ "$json_command" != status ] || printf ',"quarantine":%s' "$(json_quarantine_array)"
     if [ "$json_command" = up ]; then
       if [ -n "$json_addresses" ]; then
         printf ',"addresses":{"airflow":%s,"metabase":%s}' \
@@ -2178,7 +2215,9 @@ cmd_status() {
   warehouse_db_status
   migrations_status
   rates_status
+  quarantine_status
   backup_status
+  [ "$quarantine_count" -eq 0 ] || exit "$EXIT_QUARANTINE"
 }
 
 # What status says about the warehouse (ADR-0040): the memory limit of warehouse-db and the
@@ -2454,6 +2493,84 @@ rates_status() {
       --tuples-only --no-align --field-separator="$FIELD_SEPARATOR" --set=ON_ERROR_STOP=1 \
       2> /dev/null) || return 0
   rates_summary "$rates_rows"
+}
+
+# The SQL of the accounts in quarantine (ADR-0035), which status runs as postgres with the codes of
+# QUARANTINE_REASONS in the variable reasons of psql: a line built once the transform has built the
+# view ops.ops_quarantine, then a row for each account in it, by source and account: the source and
+# the account ID, each empty when it is not plain, a letter or a digit and then letters, digits,
+# dots, dashes and underscores, as the watcher shows them (agoranomos_alerts.plain), at most 40 and
+# 64 characters long; the codes of its reasons, separated by a comma, with quarantine for a code
+# that QUARANTINE_REASONS lacks; and since when the journal holds the first of them, in UTC, as a
+# person reads it and in ISO 8601, both empty when the journal names none. It reads no detail,
+# which holds what the check refused and can carry text that came from a platform. A warehouse
+# that no run of the transform has reached has no view and gives no line.
+quarantine_sql() {
+  cat << 'SQL'
+SELECT to_regclass('ops.ops_quarantine') IS NOT NULL AS built \gset
+\if :built
+SELECT 'built';
+SELECT CASE WHEN platform ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$' THEN platform END,
+  CASE WHEN account_id ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$' THEN account_id END,
+  string_agg(DISTINCT code, ',' ORDER BY code),
+  to_char(min(since) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI "UTC"'),
+  to_char(min(since) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+FROM (
+  SELECT platform, account_id, since,
+    CASE WHEN reason = ANY (string_to_array(:'reasons', ' ')) THEN reason ELSE 'quarantine' END
+      AS code
+  FROM ops.ops_quarantine
+) AS held
+GROUP BY platform, account_id
+ORDER BY platform, account_id;
+\endif
+SQL
+}
+
+# What status says of the accounts in quarantine, from the lines of quarantine_sql ($1): a line
+# for each account, with its source, its ID, since when and the codes of its reasons, and then a
+# warning that says how many accounts the runs keep out of the core and where to read why. It sets
+# quarantine_count, the number of accounts, and json_quarantine, their rows for --json. Nothing
+# when the view holds no account or does not exist yet, as before the first run of the transform.
+quarantine_summary() {
+  json_quarantine=$(printf '%s\n' "$1" | awk -v separator="$FIELD_SEPARATOR" 'index($0, separator)')
+  json_quarantine_known=1
+  quarantine_count=0
+  [ -n "$json_quarantine" ] || return 0
+  while IFS=$FIELD_SEPARATOR read -r held_platform held_account held_reasons held_since _; do
+    quarantine_count=$((quarantine_count + 1))
+    held_line="${held_platform:-(a source that is not shown)} ${held_account:-(an ID that is not shown)}"
+    [ -z "$held_since" ] || held_line="$held_line since $held_since"
+    say "Quarantine: $held_line, for $(printf '%s' "$held_reasons" | sed 's/,/, /g') (ADR-0035)."
+  done << EOF
+$json_quarantine
+EOF
+  if [ "$quarantine_count" -eq 1 ]; then
+    held_accounts="1 account is" held_its="its data" held_each="a load of it"
+  else
+    held_accounts="$quarantine_count accounts are" held_its="their data" held_each="a load of each"
+  fi
+  warn "$held_accounts in quarantine: the runs of the transform keep $held_its out of the core until $held_each passes the checks, and the marts show what the core held before. The card Accounts in quarantine of the dashboard Pipeline health in Metabase says what each check found, and docs/how-to/watch-the-pipeline.md what each reason means (ADR-0035)"
+}
+
+# What status says of the accounts in quarantine (ADR-0035): while warehouse-db runs, by the table
+# that status printed, the lines of quarantine_summary; otherwise, or when it does not answer, a
+# line that says that status could not ask, as an empty quarantine prints nothing.
+quarantine_status() {
+  quarantine_count=0
+  if ! printf '%s\n' "$status_table" |
+    awk '$1 == "warehouse-db" && $2 == "running" { found = 1 } END { exit !found }'; then
+    say "Quarantine: status shows the accounts in quarantine while warehouse-db runs (ADR-0035)."
+    return 0
+  fi
+  if ! quarantine_rows=$(quarantine_sql |
+    compose exec -T warehouse-db psql --username=postgres --dbname=warehouse --no-psqlrc --quiet \
+      --tuples-only --no-align --field-separator="$FIELD_SEPARATOR" --set=ON_ERROR_STOP=1 \
+      --set=reasons="$(printf '%s' "$QUARANTINE_REASONS" | tr '\n' ' ')" 2> /dev/null); then
+    say "Quarantine: warehouse-db did not say which accounts are in quarantine (ADR-0035)."
+    return 0
+  fi
+  quarantine_summary "$quarantine_rows"
 }
 
 # The SQL that tells whether the warehouse holds data, which up runs as postgres: t when it has a
@@ -3447,7 +3564,7 @@ Commands:
   up            Run init and preflight, take a backup when migrations of the core wait, start the stack and wait until it is healthy (--force, --json as for preflight)
   down          Stop the stack; the data stays in its Docker volumes
   update        update [<tag>]: stop the services of Airflow, check out a release (or pull the branch), run init and up (--force, --stop-runs, --yes)
-  status        Show the state and health of every service, and the last backups (--json as for preflight)
+  status        Show the state and health of every service, the accounts in quarantine and the last backups (--json as for preflight)
   backup        Take a backup of the databases now, into the backups folder
   restore       restore <backup>: put the databases back as a backup has them (--only, --yes, --force)
   logs          Show the logs: the last 200 lines, or pass options and services to docker compose logs

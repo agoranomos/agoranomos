@@ -1,9 +1,9 @@
 """The quarantine of an account (ADR-0035): the checks of G1 and G1a hold an account whose data
 fails them out of the core for a run of the transform, the views of the marts go on showing what
 the core held, the other accounts go on, a source with more than half of its accounts in
-quarantine stops, the run stays green, and Ops says why. The checks write core.account_quarantine,
-and int_accounts__current and int_window_days leave the accounts of int_g1_failures out
-(dbt/macros/quarantine.sql).
+quarantine stops, the run stays green, and Ops and ./agoranomos status say why. The checks write
+core.account_quarantine, and int_accounts__current and int_window_days leave the accounts of
+int_g1_failures out (dbt/macros/quarantine.sql).
 
 The test makes a load of its own of the last days of demo_search, demo_social and demo_video, as of
 the newest load of each, which the next run reads, as a run that succeeds accepts its loads and
@@ -22,6 +22,9 @@ _dlt_id is stack-test-quarantine, and run the transform.
 The assertions print codes, IDs, counts and states, never a secret.
 """
 
+import json
+import re
+import subprocess
 from datetime import timedelta
 
 import pytest
@@ -29,7 +32,7 @@ from agoranomos_pipelines.demo import world
 from airflow_api import is_busy, task_instances, trigger, unpause, wait_for_dag, wait_for_run
 from metabase_content import item, registry
 from raw_loads import DAYS, last_moment, load_platform
-from stack_helpers import http_json, wait_for, warehouse_output
+from stack_helpers import REPO_ROOT, http_json, wait_for, warehouse_output
 
 pytestmark = [
     pytest.mark.demo,
@@ -96,6 +99,22 @@ REGISTERED = (
     "SELECT xmin::text || '|' || account_name || '|' || currency FROM core.dim_account "
     "WHERE platform = 'demo_search' AND account_id = '{id}'"
 )
+
+
+# Since when, in the line of ./agoranomos status and in its document.
+SINCE = r"\d{4}-\d\d-\d\d \d\d:\d\d UTC"
+SINCE_ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
+def status(*args):
+    return subprocess.run(
+        [str(REPO_ROOT / "agoranomos"), "status", *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
 
 
 def transform(airflow_url, token):
@@ -220,6 +239,33 @@ def test_an_account_that_fails_its_checks_stays_out_and_the_others_go_on(
         assert (status in (200, 202), answer.get("status")) == (True, "completed")
         reasons = sorted(row[2] for row in answer["data"]["rows"])
         assert reasons == ["missing_rate", "negative_measure", "source_stopped", "unknown_currency"]
+        # ./agoranomos status names each account with its source, the codes of its reasons and
+        # since when, warns, and exits with 6, the code of a warning; never what the check refused.
+        shown = status()
+        assert shown.returncode == 6, shown.returncode
+        for platform, account, codes in [
+            ("demo_search", BAD.account_id, "unknown_currency"),
+            ("demo_social", UNRATED.account_id, "missing_rate"),
+            ("demo_video", VIDEO.account_id, "negative_measure, source_stopped"),
+        ]:
+            line = rf"Quarantine: {platform} {account} since {SINCE}, for {codes} \(ADR-0035\)\."
+            assert re.search(rf"^{line}$", shown.stdout, re.MULTILINE), (platform, account)
+        assert "warning: 3 accounts are in quarantine: " in shown.stderr
+        assert "ZZZ" not in shown.stdout + shown.stderr
+        assert "campaign_stats:" not in shown.stdout + shown.stderr
+        # And --json as a field, with the same code.
+        found = status("--json")
+        document = json.loads(found.stdout)
+        assert (found.returncode, document["exit_code"], document["ok"]) == (6, 6, False)
+        assert [
+            (held["platform"], held["account_id"], held["reasons"])
+            for held in document["quarantine"]
+        ] == [
+            ("demo_search", BAD.account_id, ["unknown_currency"]),
+            ("demo_social", UNRATED.account_id, ["missing_rate"]),
+            ("demo_video", VIDEO.account_id, ["negative_measure", "source_stopped"]),
+        ]
+        assert all(SINCE_ISO.fullmatch(held["since"]) for held in document["quarantine"])
     finally:
         warehouse_output(
             env, SET.format(column=CURRENCY, value=currency, id=BAD.account_id), "loader"
@@ -237,6 +283,10 @@ def test_an_account_that_fails_its_checks_stays_out_and_the_others_go_on(
     # journal keeps what the run before held out.
     assert again["state"] == "success", again["state"]
     assert rows(env, QUARANTINED, "metabase_reader") == []
+    found = status("--json")
+    assert json.loads(found.stdout)["quarantine"] == []
+    assert found.returncode == 0, found.returncode
+    assert "Quarantine:" not in status().stdout
     assert warehouse_output(env, REGISTERED.format(id=BAD.account_id)) == registered
     assert warehouse_output(env, REGISTERED.format(id=GOOD.account_id)).split("|")[1] == name
     shown = rows(env, "SELECT platform || '|' || account_id FROM marts.ad_accounts")

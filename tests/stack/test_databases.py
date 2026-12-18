@@ -695,7 +695,8 @@ def test_status_shows_the_migrations_of_the_core_as_applied():
         timeout=300,
         check=False,
     )
-    assert result.returncode == 0, f"status exited with {result.returncode}"
+    # 6 while an account is in quarantine, as a test before this one can leave one (ADR-0035).
+    assert result.returncode in (0, 6), f"status exited with {result.returncode}"
     line = (
         rf"Migrations of the core: {len(MIGRATIONS)} applied, the last {MIGRATIONS[-1].stem} "
         r"on \d{4}-\d\d-\d\d \d\d:\d\d UTC; none waiting \(ADR-0044\)\."
