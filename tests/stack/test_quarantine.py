@@ -106,7 +106,7 @@ SINCE = r"\d{4}-\d\d-\d\d \d\d:\d\d UTC"
 SINCE_ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 
-def status(*args):
+def run_status(*args):
     return subprocess.run(
         [str(REPO_ROOT / "agoranomos"), "status", *args],
         cwd=REPO_ROOT,
@@ -241,7 +241,7 @@ def test_an_account_that_fails_its_checks_stays_out_and_the_others_go_on(
         assert reasons == ["missing_rate", "negative_measure", "source_stopped", "unknown_currency"]
         # ./agoranomos status names each account with its source, the codes of its reasons and
         # since when, and warns; it is done, so it exits with 0. Never what the check refused.
-        shown = status()
+        shown = run_status()
         assert shown.returncode == 0, shown.returncode
         for platform, account, codes in [
             ("demo_search", BAD.account_id, "unknown_currency"),
@@ -254,7 +254,7 @@ def test_an_account_that_fails_its_checks_stays_out_and_the_others_go_on(
         assert "ZZZ" not in shown.stdout + shown.stderr
         assert "campaign_stats:" not in shown.stdout + shown.stderr
         # And --json as a field.
-        found = status("--json")
+        found = run_status("--json")
         document = json.loads(found.stdout)
         assert (found.returncode, document["exit_code"], document["ok"]) == (0, 0, True)
         assert [
@@ -283,10 +283,10 @@ def test_an_account_that_fails_its_checks_stays_out_and_the_others_go_on(
     # journal keeps what the run before held out.
     assert again["state"] == "success", again["state"]
     assert rows(env, QUARANTINED, "metabase_reader") == []
-    found = status("--json")
+    found = run_status("--json")
     assert json.loads(found.stdout)["quarantine"] == []
     assert found.returncode == 0, found.returncode
-    assert "Quarantine:" not in status().stdout
+    assert "Quarantine:" not in run_status().stdout
     assert warehouse_output(env, REGISTERED.format(id=BAD.account_id)) == registered
     assert warehouse_output(env, REGISTERED.format(id=GOOD.account_id)).split("|")[1] == name
     shown = rows(env, "SELECT platform || '|' || account_id FROM marts.ad_accounts")
