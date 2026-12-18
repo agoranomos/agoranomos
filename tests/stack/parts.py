@@ -73,6 +73,10 @@ GROUPS: tuple[tuple[str, ...], ...] = (
         # Only with AGORANOMOS_AI_LEVELS=1, which the job with another AI setting sets, and so no
         # time here: it skips in the jobs of the parts.
         "test_ai_levels.py",
+        # The steps of the skill of installation, with an ./agoranomos up on the running stack:
+        # 32 seconds in local mode with the LocalExecutor on a Mac, not measured in CI yet (C12 of
+        # #232, 19 December 2026).
+        "test_install_skill.py",
         "test_marts_init.py",
         "test_metabase_metadata.py",
         # A load and a run of the transform, as test_restatements.py: about 8 minutes by that
