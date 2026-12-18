@@ -21,7 +21,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-
 from agoranomos_pipelines import google_connect
 
 PIPELINES = Path(__file__).resolve().parents[2] / "airflow" / "dags" / "agoranomos_pipelines"
