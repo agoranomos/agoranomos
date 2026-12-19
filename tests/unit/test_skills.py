@@ -142,7 +142,7 @@ def help_of_the_script() -> dict[str, str]:
     commands: dict[str, str] = {}
     command = ""
     for line in lines:
-        found = re.match(r"^  ([a-z]+)  +(.*)$", line)
+        found = re.match(r"^  ([a-z][a-z0-9-]*)  +(.*)$", line)
         if found:
             command = found[1]
             commands[command] = found[2]
