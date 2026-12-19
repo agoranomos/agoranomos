@@ -1013,3 +1013,44 @@ def test_migrations_compare_names_those_that_wait_and_prints_nothing(
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"{expected}\n"
     assert result.stderr == ""
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [
+        ("", True),
+        ("c3RhbmQtaW4=", True),
+        ("c3RhbmQtaW4tc3RhbmQ=", True),
+        ("c3RhbmQtaW4tc3Rh", True),
+        ("c3RhbmQtaW4tc3R+/w==", True),
+        ('{"type": "service_account"}', True),
+        ("c3RhbmQtaW4", False),
+        ("c3RhbmQtaW4==", False),
+        ("c3Rh=bmQt", False),
+        ("c3RhbmQt===", False),
+        ("c3RhbmQt aW4=", False),
+        ("c3RhbmQt-aW4=", False),
+        ('{"type": "service_account"', False),
+        ("c3RhbmQtaW4\nc3RhbmQ=", False),
+    ],
+    ids=repr,
+)
+def test_google_key_problem_takes_base64_on_one_line_or_json_and_never_shows_the_value(
+    shell, tmp_path, value, valid
+):
+    # The form of the keys of Google Ads and GA4 in .env (ADR-0032, ADR-0054), as base64.b64decode
+    # of Python with validate=True and json.loads of the loads take them.
+    result = run_with_script_functions(
+        shell, 'google_key_problem GA4_SERVICE_ACCOUNT_KEY "$1" ga4', value, cwd=tmp_path
+    )
+    assert result.returncode == 0, result.stderr
+    if valid:
+        assert result.stdout == ""
+    else:
+        assert result.stdout == (
+            "GA4_SERVICE_ACCOUNT_KEY in .env must be the key of a service account as base64 on one "
+            "line, as ./agoranomos ga4 connect writes it, or its JSON in single quotes\n"
+        )
+    if value:
+        assert value not in result.stdout + result.stderr
