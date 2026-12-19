@@ -33,17 +33,9 @@ In GA4, open Admin, then Access management under the property, click **+**, then
 
 A user added on an Analytics account has the same role on every property of that account. Add the service account on each property instead, so that it reads only the properties of your business.
 
-## 4. Put the key and the properties into the settings
+## 4. Put the properties and the key into the settings
 
-In the folder of the checkout, add the key to `.env` as base64 on one line, and delete the downloaded file:
-
-```bash
-printf 'GA4_SERVICE_ACCOUNT_KEY=%s\n' "$(base64 < key.json | tr -d '\n')" >> .env
-```
-
-With the service account of Google Ads, the same value goes into both `GA4_SERVICE_ACCOUNT_KEY` and `GOOGLE_ADS_SERVICE_ACCOUNT_KEY` ([Configuration](../reference/configuration.md#ga4)).
-
-Then name each property to load in `extensions/model/clients.toml`, with its client ([The settings of the model](../reference/configuration.md#the-settings-of-the-model)). The load reads only the properties that the file names, so a service account that is a user of the properties of another business brings in none of them ([ADR-0024](../adr/0024-one-deployment-is-one-business.md)). The ID of a property is its digits, without `properties/`:
+Name each property to load in `extensions/model/clients.toml`, with its client ([The settings of the model](../reference/configuration.md#the-settings-of-the-model)). The load reads only the properties that the file names, so a service account that is a user of the properties of another business brings in none of them ([ADR-0024](../adr/0024-one-deployment-is-one-business.md)). The ID of a property is its digits, without `properties/`:
 
 ```toml
 [clients.acme]
@@ -54,6 +46,16 @@ platform = "ga4"
 account_id = "123456789"
 client = "acme"
 ```
+
+Then, with the stack running, write the key into `.env` from the file that you downloaded, given by its path:
+
+```bash
+./agoranomos ga4 connect key.json
+```
+
+The command checks, in the container of the Airflow scheduler, that the file is the key of a service account, signs in with it with the scope `analytics.readonly`, and asks the Google Analytics Admin API which properties it reaches ([`ga4`](../reference/command-line.md#ga4)). It writes the key into `.env` as base64 on one line, `GA4_SERVICE_ACCOUNT_KEY`, and never prints it, and says which properties of `clients.toml` the key reaches and which it does not, whose loads would fail. When Google refuses the sign-in or the question, as when the Admin API is off in the project, it says so with the code of the error and writes nothing: check the steps above, and run it again. Then delete the downloaded file.
+
+With the service account of Google Ads, run `./agoranomos google-ads connect` with the same file too, so that the same value goes into both `GA4_SERVICE_ACCOUNT_KEY` and `GOOGLE_ADS_SERVICE_ACCOUNT_KEY` ([Configuration](../reference/configuration.md#ga4)).
 
 The sessions name the campaign that brought them in `sessionCampaignId`, which includes the campaigns of Google Ads and the manual campaigns that the parameter `utm_id` of a link names ([API Dimensions & Metrics](https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema), as of November 2026). So let Google Ads tag the links of its ads, and put the ID of the campaign of Meta or of TikTok into `utm_id` of the links of their ads, so that the mart `web_sessions_daily` names the ad campaign of a session, its platform and its account, as the demo does ([The data model](../reference/data-model.md#ga4)).
 
@@ -113,7 +115,7 @@ After a change of the currency, GA4 converts the earlier data to the new currenc
 
 A mistake in the settings stops the load before it asks Google anything, with a line that says what to fix, and no line shows the key:
 
-- **`GA4_SERVICE_ACCOUNT_KEY in .env is empty`**, or is not a key: put the key into `.env` as step 4 says, and run `./agoranomos up`.
+- **`GA4_SERVICE_ACCOUNT_KEY in .env is empty`**, or is not a key: write the key into `.env` with `./agoranomos ga4 connect` as step 4 says, and run `./agoranomos up`.
 - **`names no property of the platform ga4`**: name the properties in `extensions/model/clients.toml`.
 
 An error of the API on one property does not stop the others ([ADR-0035](../adr/0035-keep-four-layers-and-erase-the-raw-layer-after-acceptance.md)). The load reads each property whole, page by page into a file on the disk of the container that runs the tasks, before it writes anything, so a property whose request fails leaves nothing in the warehouse. The load takes the other properties, and its task succeeds, so that its asset starts the transform, whose next run takes the loaded properties into the core and puts the failed one in quarantine with `load_failed` ([When an account is in quarantine](watch-the-pipeline.md#when-an-account-is-in-quarantine)). The last task of the run, `check_accounts`, then fails the run, which sends an alert ([Get alerts](watch-the-pipeline.md#get-alerts)), with one line that counts the properties and lists each failed property with the error of the API, such as `1 of 2 GA4 properties failed, the other 1 is loaded: GA4 property 123456789: 403 …`. When every property failed, the task of the load fails with that line itself and starts no run of the transform. Airflow does not retry either failure; the next daily load takes the days that the property missed. The journal `_agoranomos_loads` of `raw_ga4` has a row for the property with `status = 'failed'`, the text of the error and no flag. Any other failure of the task Airflow retries twice, after 10 and then 20 minutes, and a run ends within seven hours.

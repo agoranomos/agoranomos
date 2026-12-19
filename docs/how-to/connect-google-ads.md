@@ -33,15 +33,9 @@ In Google Ads, open Admin, then Access and security, and add the email of the se
 - **On each account**, when the business has up to 20: one email can be a user of at most 20 Google Ads accounts.
 - **On the manager account** above them, when it has more, or when an agency manages them. The load then reaches the accounts through the manager account, and you name it in the next step.
 
-## 4. Put the key and the accounts into the settings
+## 4. Put the accounts and the key into the settings
 
-In the folder of the checkout, add the key to `.env` as base64 on one line, and delete the downloaded file:
-
-```bash
-printf 'GOOGLE_ADS_SERVICE_ACCOUNT_KEY=%s\n' "$(base64 < key.json | tr -d '\n')" >> .env
-```
-
-When the service account is a user of the manager account, add its ten digits too, without hyphens:
+When the service account is a user of the manager account, add its ten digits to `.env` in the folder of the checkout, without hyphens:
 
 ```bash
 printf 'GOOGLE_ADS_LOGIN_CUSTOMER_ID=%s\n' 1234567890 >> .env
@@ -58,6 +52,14 @@ platform = "google_ads"
 account_id = "1234567890"
 client = "acme"
 ```
+
+Then, with the stack running, write the key into `.env` from the file that you downloaded, given by its path:
+
+```bash
+./agoranomos google-ads connect key.json
+```
+
+The command checks, in the container of the Airflow scheduler, that the file is the key of a service account, signs in with it, and asks Google Ads which accounts it reaches, one operation of the quota: those that the service account is a user of, or, with `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, those below the manager account ([`google-ads`](../reference/command-line.md#google-ads)). It writes the key into `.env` as base64 on one line, `GOOGLE_ADS_SERVICE_ACCOUNT_KEY`, and never prints it, and says which accounts of `clients.toml` the key reaches and which it does not, whose loads would fail. When Google refuses the sign-in or the question, it says so with the code of the error, such as `403 PERMISSION_DENIED`, and writes nothing: check the steps above, and run it again. Then delete the downloaded file.
 
 The conversions match the account with no setting: the `conversions` of `ad_stats_campaign_daily`, `ad_stats_ad_group_daily` and `ad_stats_ad_daily` are `metrics.conversions` of Google, which counts the conversion actions whose `include_in_conversions_metric` Google sets to true, and `ad_conversions_campaign_daily` has every conversion of every action, with `is_primary` beside it ([The data model](../reference/data-model.md#google-ads)). The primary actions of the deployment of a campaign add up to `conversions_primary` of `ad_stats_campaign_daily`, and `extensions/model/conversion_actions.toml` is for a choice of your own there: an entry with `is_primary = true` counts an action that the account does not count, and one with `is_primary = false` leaves out one that it counts. The ID of an action is the last part of its resource name, such as `77` of `customers/1234567890/conversionActions/77`, which the column `conversion_action_id` of `ad_conversions_campaign_daily` shows after the first load:
 
@@ -105,7 +107,7 @@ Each load appends the rows of each account under its own id, and records the win
 
 A mistake in the settings stops the load before it asks Google anything, with a line that says what to fix:
 
-- **`GOOGLE_ADS_SERVICE_ACCOUNT_KEY in .env is empty`**, or is not a key: put the key into `.env` as step 4 says, and run `./agoranomos up`.
+- **`GOOGLE_ADS_SERVICE_ACCOUNT_KEY in .env is empty`**, or is not a key: write the key into `.env` with `./agoranomos google-ads connect` as step 4 says, and run `./agoranomos up`.
 - **`names no account of the platform google_ads`**: name the accounts in `extensions/model/clients.toml`.
 
 An error of the API on one account does not stop the others ([ADR-0035](../adr/0035-keep-four-layers-and-erase-the-raw-layer-after-acceptance.md)). The load reads each account whole before it writes anything, so an account whose request fails leaves nothing in the warehouse: its earlier days stay as they were, and its name, currency and time zone stay in the model. The load takes the other accounts, and its task succeeds, so that its asset starts the transform, whose next run takes the loaded accounts into the core and puts the failed one in quarantine with `load_failed` ([When an account is in quarantine](watch-the-pipeline.md#when-an-account-is-in-quarantine)). The last task of the run, `check_accounts`, then fails the run with one line that counts the accounts and lists each failed account with the error of the API, such as `1 of 3 Google Ads accounts failed, the other 2 are loaded: Google Ads account 1234567890: 403 …` ([ADR-0004](../adr/0004-ingest-with-dlt.md)), so the run shows as failed in Airflow and sends an alert ([Get alerts](watch-the-pipeline.md#get-alerts)). When every account failed, the task of the load fails with that line itself and starts no run of the transform. Airflow does not retry either failure, as a retry would load the same accounts again; the next daily load takes the days that the failed account missed, from the day after the last that the core accepted for it, or, while the core has accepted no load of the account, the last that a whole load took, or its usual window if no load took it yet. Any other failure of the task, such as a lost connection to the warehouse, Airflow retries twice, after 10 to 20 minutes and then 20, and a run ends within seven hours, its three tries of up to two hours each with the waits between them. The journal `_agoranomos_loads` of `raw_google_ads` has a row for the account with `status = 'failed'`, the text of the error in `error` and the moment of the attempt in `now`, and no day and no `loaded_at`, as nothing was loaded, beside the rows of the loaded accounts with `status = 'loaded'`, their windows and their `loaded_at`; so staging reads the days of the account from its load before, Pipeline health keeps the last load that was, and shows the account as late ([Watch the pipeline](watch-the-pipeline.md)). Every daily load fails on the account until you fix its access or take it out of `clients.toml`:
