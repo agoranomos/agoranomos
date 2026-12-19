@@ -285,6 +285,8 @@ def test_help_lists_the_commands(cli):
         "metadata",
         "credentials",
         "ai",
+        "google-ads",
+        "ga4",
         "tiktok",
     )
     for command in (*commands, "help"):
@@ -5119,21 +5121,196 @@ def test_tiktok_takes_connect_alone(cli):
         assert "usage: ./agoranomos tiktok connect" in result.stderr
 
 
-# A stand-in of the key of a service account, made up here, in the form that .env takes it, as the
-# JSON in single quotes: a real one would be a secret.
+# A stand-in of the key file of a service account, made up here with low entropy and no private
+# key: a real one would be a secret. GOOGLE_KEY is its value in .env, base64 of the file, as the
+# check of google_connect.py gives it on its first line.
+GOOGLE_KEY_FILE = (
+    '{\n  "type": "service_account",\n  "private_key": "stand-in key of the service account",\n'
+    '  "client_email": "stand-in@stand-in.iam.gserviceaccount.com",\n'
+    '  "token_uri": "https://oauth2.googleapis.com/token"\n}\n'
+)
+GOOGLE_KEY = base64.b64encode(GOOGLE_KEY_FILE.strip().encode()).decode()
 GA4_KEY = '{"type": "service_account", "private_key": "stand-in key of ga4"}'
 
 
-def test_preflight_takes_the_key_of_ga4_and_never_prints_it(cli):
-    # ADR-0054: the script checks neither key of a service account, of Google Ads or of GA4; the
-    # load checks the form of each. The template keeps it commented out, so a person adds it, and
-    # no output of the script shows it.
+@pytest.mark.parametrize("setting", ["GOOGLE_ADS_SERVICE_ACCOUNT_KEY", "GA4_SERVICE_ACCOUNT_KEY"])
+@pytest.mark.parametrize(
+    ("value", "outcome"),
+    [
+        (GOOGLE_KEY, "pass"),
+        (f"'{GA4_KEY}'", "pass"),
+        ("", "pass"),
+        ("c3RhbmQtaW4=", "pass"),
+        ("c3RhbmQtaW4", "stop"),
+        ("c3Rh=bmQtaW4=", "stop"),
+        ("c3RhbmQtaW===", "stop"),
+        (f"'{GOOGLE_KEY} stand-in'", "stop"),
+        ('\'{"type": "service_account", "private_key": "stand-in key of ga4"\'', "stop"),
+        (f"{GOOGLE_KEY}é", "stop"),
+    ],
+)
+def test_preflight_checks_the_form_of_the_keys_of_google_and_never_prints_them(
+    cli, setting, value, outcome
+):
+    # ADR-0032, ADR-0054: base64 on one line, as google-ads connect and ga4 connect write it, or
+    # the JSON in quotes, as the loads read it. The template keeps both commented out, so a person
+    # adds them, and no output of the script shows them.
     cli.run("init")
-    assert "# GA4_SERVICE_ACCOUNT_KEY=\n" in cli.env_path.read_text(encoding="utf-8")
-    add_env(cli, GA4_SERVICE_ACCOUNT_KEY=f"'{GA4_KEY}'")
+    assert f"# {setting}=\n" in cli.env_path.read_text(encoding="utf-8")
+    add_env(cli, **{setting: value})
     result = cli.run("preflight")
+    check_limit(result, outcome, setting)
+    for part in ("stand-in", GOOGLE_KEY, "c3Rh"):
+        assert part not in result.stdout + result.stderr
+
+
+# The stand-in of docker for google-ads connect and ga4 connect: the Airflow scheduler runs unless
+# FAKE_STOPPED is set, and the command in its container reads its standard input into the log with
+# the suffix .stdin and prints FAKE_CHECK, or fails with FAKE_CHECK_FAIL on its standard error, as
+# the check of google_connect.py does.
+GOOGLE_DOCKER = r"""
+printf '%s\n' "$*" >> "$FAKE_LOG"
+case " $* " in
+  *" ps "*) [ -n "${FAKE_STOPPED:-}" ] || printf 'airflow-scheduler|running|healthy|\n' ;;
+  *" exec "*)
+    cat > "$FAKE_LOG.stdin"
+    if [ -n "${FAKE_CHECK_FAIL:-}" ]; then
+      printf 'google-ads connect: %s\n' "$FAKE_CHECK_FAIL" >&2
+      exit 1
+    fi
+    printf '%s\n' "$FAKE_CHECK"
+    ;;
+esac
+"""
+GOOGLE_REPORT = "The key signs in, and reaches 2 accounts of Google Ads as their user."
+GOOGLE_SETTINGS = {
+    "google-ads": ("GOOGLE_ADS_SERVICE_ACCOUNT_KEY", "Google Ads"),
+    "ga4": ("GA4_SERVICE_ACCOUNT_KEY", "GA4"),
+}
+
+
+def google_connect(cli, command="google-ads", *args, **fake):
+    cli.stub("docker", GOOGLE_DOCKER)
+    key_file = cli.root.parent / "stand-in key.json"
+    key_file.write_text(GOOGLE_KEY_FILE, encoding="utf-8")
+    fake.setdefault("FAKE_CHECK", f"{GOOGLE_KEY}\n{GOOGLE_REPORT}")
+    return cli.run(command, "connect", *(args or (str(key_file),)), **fake)
+
+
+@pytest.mark.parametrize("command", ["google-ads", "ga4"])
+def test_google_connect_writes_the_key_as_base64_into_env_and_shows_no_part_of_it(cli, command):
+    # ADR-0032, ADR-0054: the file goes to the check on its standard input, never as an argument,
+    # and the key goes into .env as the check gives it, base64 on one line.
+    setting, source = GOOGLE_SETTINGS[command]
+    cli.run("init")
+    result = google_connect(cli, command)
     assert result.returncode == 0, result.stderr
-    assert "stand-in key of ga4" not in result.stdout + result.stderr
+    assert cli.read_env()[setting] == GOOGLE_KEY
+    assert (cli.env_path.stat().st_mode & 0o777) == 0o600
+    assert result.stdout.splitlines() == [
+        f"Wrote the key of {source} into .env, in {setting}.",
+        GOOGLE_REPORT,
+        "./agoranomos up gives it to the container that runs the tasks. .env holds the key now, "
+        "so delete the key file once you no longer need it.",
+    ]
+    for part in (GOOGLE_KEY, "stand-in key of the service account", "stand-in@"):
+        assert part not in result.stdout + result.stderr
+        assert part not in "\n".join(cli.docker_calls())
+    received = cli.log.with_name(f"{cli.log.name}.stdin").read_text(encoding="utf-8")
+    assert received == GOOGLE_KEY_FILE
+    [call] = [c for c in cli.docker_calls() if " exec " in f" {c} "]
+    assert call == (
+        "compose exec -T --workdir /opt/agoranomos/dags airflow-scheduler "
+        f"python -m agoranomos_pipelines.google_connect {command}"
+    )
+
+
+def test_google_ads_connect_names_the_manager_account_of_env_to_the_check(cli):
+    cli.run("init")
+    add_env(cli, GOOGLE_ADS_LOGIN_CUSTOMER_ID="1234567890")
+    result = google_connect(cli)
+    assert result.returncode == 0, result.stderr
+    [call] = [c for c in cli.docker_calls() if " exec " in f" {c} "]
+    assert call.endswith("python -m agoranomos_pipelines.google_connect google-ads 1234567890")
+
+
+def test_google_connect_reads_a_relative_path_from_the_folder_where_it_runs(cli):
+    # The script runs Compose from the checkout, and the file from the folder of the person.
+    cli.run("init")
+    cli.stub("docker", GOOGLE_DOCKER)
+    elsewhere = cli.root.parent / "downloads"
+    elsewhere.mkdir()
+    (elsewhere / "key.json").write_text(GOOGLE_KEY_FILE, encoding="utf-8")
+    result = cli.run(
+        "ga4", "connect", "key.json", cwd=elsewhere, FAKE_CHECK=f"{GOOGLE_KEY}\n{GOOGLE_REPORT}"
+    )
+    assert result.returncode == 0, result.stderr
+    assert cli.read_env()["GA4_SERVICE_ACCOUNT_KEY"] == GOOGLE_KEY
+    received = cli.log.with_name(f"{cli.log.name}.stdin").read_text(encoding="utf-8")
+    assert received == GOOGLE_KEY_FILE
+
+
+def test_ga4_connect_replaces_a_key_and_says_so(cli):
+    cli.run("init")
+    add_env(cli, GA4_SERVICE_ACCOUNT_KEY=f"'{GA4_KEY}'")
+    result = google_connect(cli, "ga4")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(
+        "Replaced the key of GA4 that .env held with the new one, in GA4_SERVICE_ACCOUNT_KEY."
+    )
+    lines = cli.env_path.read_text(encoding="utf-8").splitlines()
+    assert [line for line in lines if line.startswith("GA4_SERVICE_ACCOUNT_KEY=")] == [
+        f"GA4_SERVICE_ACCOUNT_KEY={GOOGLE_KEY}"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("env", "args", "fake", "message"),
+    [
+        ({}, ("not there.json",), {}, "cannot read the key file not there.json"),
+        (
+            {"GOOGLE_ADS_LOGIN_CUSTOMER_ID": "123-456-7890"},
+            (),
+            {},
+            "GOOGLE_ADS_LOGIN_CUSTOMER_ID in .env must be the ten digits",
+        ),
+        ({}, (), {"FAKE_STOPPED": "1"}, "the Airflow scheduler is not running"),
+        ({}, (), {"FAKE_CHECK_FAIL": "Google refused the sign-in"}, "no key was written"),
+        ({}, (), {"FAKE_CHECK": "a key with spaces"}, "no key that .env can hold"),
+        ({}, (), {"FAKE_CHECK": "{x}"}, "no key that .env can hold"),
+        ({}, (), {"FAKE_CHECK": ""}, "no key that .env can hold"),
+    ],
+)
+def test_google_ads_connect_writes_nothing_when_a_step_fails(cli, env, args, fake, message):
+    cli.run("init")
+    add_env(cli, **env)
+    before = cli.env_path.read_text(encoding="utf-8")
+    result = google_connect(cli, "google-ads", *args, **fake)
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert cli.env_path.read_text(encoding="utf-8") == before
+    assert GOOGLE_KEY not in result.stdout + result.stderr
+    assert "stand-in key of the service account" not in result.stdout + result.stderr
+
+
+def test_google_connect_needs_env(cli):
+    result = google_connect(cli, "ga4")
+    assert result.returncode == 1
+    assert "there is no .env yet: run ./agoranomos init" in result.stderr
+
+
+@pytest.mark.parametrize("command", ["google-ads", "ga4"])
+def test_google_connect_takes_connect_and_one_file(cli, command):
+    cli.run("init")
+    for args in (
+        (command,),
+        (command, "other"),
+        (command, "connect"),
+        (command, "connect", "a", "b"),
+    ):
+        result = cli.run(*args)
+        assert result.returncode == 1
+        assert f"usage: ./agoranomos {command} connect <key file>" in result.stderr
 
 
 def test_preflight_stops_on_keep_daily_of_zeros(cli):

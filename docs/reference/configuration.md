@@ -172,11 +172,11 @@ Each server has two limits that do not depend on each other: its switch, and the
 
 ## Google Ads
 
-The load of Google Ads signs in as a service account of the Google Cloud project of the deployment and loads the accounts of `google_ads` that `extensions/model/clients.toml` names ([ADR-0032](../adr/0032-connect-google-ads-first-with-the-reference-rates-of-the-ecb.md), [Connect Google Ads](../how-to/connect-google-ads.md)). Only the container that runs the tasks gets these settings: the scheduler with the LocalExecutor, the worker with the CeleryExecutor.
+The load of Google Ads signs in as a service account of the Google Cloud project of the deployment and loads the accounts of `google_ads` that `extensions/model/clients.toml` names ([ADR-0032](../adr/0032-connect-google-ads-first-with-the-reference-rates-of-the-ecb.md), [Connect Google Ads](../how-to/connect-google-ads.md)). Only the container that runs the tasks gets these settings: the scheduler with the LocalExecutor, the worker with the CeleryExecutor. `./agoranomos preflight` checks the form of the key and never prints it.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `GOOGLE_ADS_SERVICE_ACCOUNT_KEY` | empty | The key of the service account: the JSON file that Google Cloud makes, as base64 on one line, or as the JSON on one line in single quotes. It reads every Google Ads account that the service account is a user of, so keep it as you keep the other secrets of `.env`. A load without it fails with a line that says so. |
+| `GOOGLE_ADS_SERVICE_ACCOUNT_KEY` | empty | The key of the service account: the JSON file that Google Cloud makes, as base64 on one line, which [`./agoranomos google-ads connect`](command-line.md#google-ads) writes here from the file, or as the JSON on one line in single quotes. It reads every Google Ads account that the service account is a user of, so keep it as you keep the other secrets of `.env`. A load without it fails with a line that says so. `preflight` stops on a value that is neither base64 on one line, with its padding, nor JSON from `{` to `}`. |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | empty | The ten digits of the manager account through which the service account reaches the accounts, without hyphens; empty when the service account is a user of each account. `preflight` stops on another value. |
 
 The short cycle of the current day ([ADR-0051](../adr/0051-take-the-current-day-as-a-load-of-the-kind-intraday.md), [When today arrives](../how-to/connect-google-ads.md#when-today-arrives)) has a setting of its own, which every Airflow service gets: the DAG processor reads it when it parses the DAGs `agoranomos_google_ads_intraday`, `agoranomos_meta_ads_intraday`, `agoranomos_tiktok_ads_intraday` and `agoranomos_demo_intraday`, and the task when it runs.
@@ -205,11 +205,11 @@ The load of TikTok signs in with the long-term token of the person who authorize
 
 ## GA4
 
-The load of GA4 signs in as a service account of the Google Cloud project of the deployment, which is a user of each property with the role Viewer, and loads the properties of `ga4` that `extensions/model/clients.toml` names into `raw_ga4` ([ADR-0054](../adr/0054-connect-ga4-with-a-service-account-of-the-deployment.md), [Connect GA4](../how-to/connect-ga4.md)). Only the container that runs the tasks gets this setting: the scheduler with the LocalExecutor, the worker with the CeleryExecutor. `./agoranomos` checks neither key of a service account, of Google Ads or of GA4, and never prints them; the load checks the form of each.
+The load of GA4 signs in as a service account of the Google Cloud project of the deployment, which is a user of each property with the role Viewer, and loads the properties of `ga4` that `extensions/model/clients.toml` names into `raw_ga4` ([ADR-0054](../adr/0054-connect-ga4-with-a-service-account-of-the-deployment.md), [Connect GA4](../how-to/connect-ga4.md)). Only the container that runs the tasks gets this setting: the scheduler with the LocalExecutor, the worker with the CeleryExecutor. `./agoranomos preflight` checks the form of the key and never prints it.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `GA4_SERVICE_ACCOUNT_KEY` | empty | The key of the service account, in the forms of `GOOGLE_ADS_SERVICE_ACCOUNT_KEY`: the JSON file that Google Cloud makes, as base64 on one line, or as the JSON on one line in single quotes. It may be the same key as that of Google Ads, or that of a service account of its own, so that a leak of one key reads one source. It reads every property that the service account is a user of, so keep it as you keep the other secrets of `.env`. A load without it fails with a line that says so. |
+| `GA4_SERVICE_ACCOUNT_KEY` | empty | The key of the service account, in the forms of `GOOGLE_ADS_SERVICE_ACCOUNT_KEY`: the JSON file that Google Cloud makes, as base64 on one line, which [`./agoranomos ga4 connect`](command-line.md#ga4) writes here from the file, or as the JSON on one line in single quotes. It may be the same key as that of Google Ads, or that of a service account of its own, so that a leak of one key reads one source. It reads every property that the service account is a user of, so keep it as you keep the other secrets of `.env`. A load without it fails with a line that says so. `preflight` stops on a value that is neither base64 on one line, with its padding, nor JSON from `{` to `}`. |
 
 ## The rates
 
