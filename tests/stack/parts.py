@@ -166,9 +166,10 @@ PULL_REQUEST: dict[tuple[str, str, str], int] = {
 # (test_airflow.py, test_airflow_image.py, test_celery.py, and test_retention.py, whose logs the
 # service that runs the tasks deletes), the alerts from both of those services, the proxy, the
 # backup service and the AI access of server mode (test_alerts.py, test_server.py, test_backup.py,
-# test_ai_access.py, test_metabase.py), and the container of the MCP servers of local mode
-# (test_ai_servers.py). The others check the model, the warehouse or the content of Metabase, which
-# are the same in every combination.
+# test_ai_access.py, test_metabase.py), the container of the MCP servers of local mode
+# (test_ai_servers.py), and the steps of the skill of installation, whose preflight, start and
+# addresses differ by mode (test_install_skill.py). The others check the model, the warehouse or
+# the content of Metabase, which are the same in every combination.
 EVERY_COMBINATION: tuple[str, ...] = (
     "test_ai_access.py",
     "test_ai_servers.py",
@@ -177,6 +178,7 @@ EVERY_COMBINATION: tuple[str, ...] = (
     "test_alerts.py",
     "test_backup.py",
     "test_celery.py",
+    "test_install_skill.py",
     "test_metabase.py",
     "test_retention.py",
     "test_server.py",
