@@ -70,7 +70,7 @@ The script writes the document itself. At the start, `--json` keeps the standard
 
 ## More Information
 
-* **Implementation status, as of December 2026:** in place: `--json` of `up`, `status` and `preflight`, and the exit codes. The skill of installation that reads them, C12 of the roadmap, is planned.
+* **Implementation status, as of December 2026:** in place: `--json` of `up`, `status` and `preflight`, and the exit codes. The skill of installation that reads them, `install-agoranomos` of `.claude/skills/`, is in place since December 2026, with a stack test that walks its steps on the stack of CI (C12, [#232](https://github.com/agoranomos/agoranomos/issues/232)).
 * [Command line](../reference/command-line.md#output-for-agents) describes the document and the codes.
 * `update`, which came on 14 December 2026, after this record was written ([#504](https://github.com/agoranomos/agoranomos/issues/504)), passes on the code of the `up` of the new release, and has a code of its own for a new case: 10, when the `init` of that release changed `.env` and `update` left the start to `up` ([Exit codes](../reference/command-line.md#exit-codes)).
 * `status` names the accounts in quarantine since 18 December 2026, after this record was written ([#591](https://github.com/agoranomos/agoranomos/issues/591), [ADR-0035](0035-keep-four-layers-and-erase-the-raw-layer-after-acceptance.md)): its document has them in a new field, `quarantine`, which keeps `format_version` 1, as this record allows for a new field, and `status` exits with 0 while an account is in quarantine, as with any other warning ([Output for agents](../reference/command-line.md#output-for-agents)).
