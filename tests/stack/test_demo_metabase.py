@@ -324,7 +324,7 @@ def test_a_description_written_into_the_columns_of_a_question_is_reverted(
 ):
     # The metadata of the columns of a question is what people and AI clients read as their display
     # names and descriptions; Metabase 0.64 keeps what a request sends there with the query
-    # unchanged. The next start drops it, and Metabase computes it again from the query: 0.64.11.2
+    # unchanged. The next start drops it, and Metabase computes it again from the query: 0.64.12
     # with fewer keys than 0.64.1 did, without the fingerprint of the values, so the test compares
     # what a reader of the columns sees, their names, display names and types, and no description.
     question = item(metabase_url, session, "demo/spend-by-day")
