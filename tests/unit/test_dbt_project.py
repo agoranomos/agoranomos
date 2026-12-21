@@ -14,7 +14,7 @@ REPORTING = "{{ env_var('AGORANOMOS_REPORTING_CURRENCY', 'USD') }}"
 
 
 def test_the_profile_has_no_jinja_filter_and_literal_numbers():
-    # Cosmos 1.16.0 reads profiles.yml again, without dbt, to build the URIs of the assets that it
+    # Cosmos 1.16.1 reads profiles.yml again, without dbt, to build the URIs of the assets that it
     # emits. Its readers know the filters of Jinja but not all those of dbt: the reader of the
     # local mode, that of openlineage-integration-common, knows only as_number of them. The reader
     # of the watcher mode knows the four of dbt since Cosmos 1.16.0
