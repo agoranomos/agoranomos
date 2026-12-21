@@ -445,7 +445,7 @@ to = 2026-11-30       # the last day, a date of TOML; required
 | `AGORANOMOS_DEMO_WAIT_TIMEOUT` | `2400` | How many seconds, from the start of the wait, `up` waits when `demo-init` is the only job that has not ended: its first run of the transform takes minutes, and more than ten on a slow machine. `demo-init` itself gives up 30 minutes after it started, so a longer wait helps only when the rest of the stack was slow to start. |
 | `AGORANOMOS_WAIT_INTERVAL` | `5` | How many seconds `up` sleeps between two looks at the services, and, in server mode, between two tries of the certificate of the site. |
 
-Give them for a single command, and raise the second by as much as the first, such as `AGORANOMOS_WAIT_TIMEOUT=1800 AGORANOMOS_DEMO_WAIT_TIMEOUT=3300 ./agoranomos up`. When the wait runs out, `up` stops with a line that names what it still waits for, and exits with 1; the services go on starting, and `./agoranomos status` shows them. `AGORANOMOS_CERTIFICATE_TRIES`, `AGORANOMOS_CPUINFO`, `AGORANOMOS_PORT_TOOLS` and `AGORANOMOS_ZONEINFO` exist only for the tests of the script.
+Give them for a single command, and raise the second by as much as the first, such as `AGORANOMOS_WAIT_TIMEOUT=1800 AGORANOMOS_DEMO_WAIT_TIMEOUT=3300 ./agoranomos up`. When the wait runs out, `up` stops with a line that names what it still waits for, and exits with 4 ([Exit codes](command-line.md#exit-codes)); the services go on starting, and `./agoranomos status` shows them. `AGORANOMOS_CERTIFICATE_TRIES`, `AGORANOMOS_CPUINFO`, `AGORANOMOS_PORT_TOOLS` and `AGORANOMOS_ZONEINFO` exist only for the tests of the script.
 
 ## Secrets
 
