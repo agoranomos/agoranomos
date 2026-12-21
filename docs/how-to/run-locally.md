@@ -44,6 +44,12 @@ It shows the address of Airflow and of Metabase, the user name of the Airflow ad
 
 Keep a copy of `.env` in a password manager. It holds the keys without which the connections that Airflow and Metabase save cannot be read back, for example from a backup.
 
+## Let Claude Code install it
+
+Claude Code, opened in the folder of the checkout after the `git clone` above, can run the steps of this guide for you with the skill `install-agoranomos` of the checkout: ask it to install agoranomos, or type `/install-agoranomos`. It checks the machine with `./agoranomos preflight --json`, starts the stack with `./agoranomos up --json` and reads its state with `./agoranomos status --json`, by the fields and the exit codes of their output ([Output for agents](../reference/command-line.md#output-for-agents)). Then it reports what the stack holds, the days, the spend, the impressions, the clicks and the conversions of each platform, through the MCP server of the warehouse ([Talk to your data](talk-to-your-data.md)). Claude Code asks once whether to use the MCP servers of the project: allow them. A server that could not start when Claude Code started, before the stack ran, connects with `/mcp`, or when you start Claude Code again.
+
+The skill keeps every secret away from Claude Code: it opens neither `.env` nor a key file, and leaves to you every step that holds a secret, such as those of the guides that connect a source, in a terminal of your own. Do not paste a password, a key or a token into the chat.
+
 ## Run it on another machine of yours
 
 Local mode also suits a machine of your own that you reach over SSH, such as a spare computer at home, when nothing is to be open to the network: Airflow and Metabase listen on `127.0.0.1` of that machine only, so its firewall can keep every port but SSH closed. Start the stack there as [above](#start-the-stack), then open an SSH tunnel from your own machine and keep it open while you work (`-N` runs no command on the other machine, so the session is only the tunnel):

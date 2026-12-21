@@ -49,7 +49,8 @@ Claude Code also gets the skills of the project in `.claude/skills/`, which it u
 - `/diagnose-a-failed-pipeline` finds why a run failed or why the data is late, and proposes a fix;
 - `/explain-a-metric` explains how a metric or a column is defined, and checks it in the warehouse;
 - `/build-a-dashboard` builds questions and dashboards in Metabase, within your level;
-- `/add-a-source` guides a contributor through adding a source to the base package.
+- `/add-a-source` guides a contributor through adding a source to the base package;
+- `/install-agoranomos` installs the stack, reads its state, and reports what it holds with numbers ([Let Claude Code install it](run-locally.md#let-claude-code-install-it)).
 
 ## Connect the Claude apps, in server mode
 
