@@ -911,7 +911,7 @@ def visualization_settings(
     several = len(chart_metrics) > 1
     named = (dimensions[0], None if several else chart_metrics[0])
     for key, name in zip(content.AXIS_TITLES, named, strict=True):
-        if name in titles:
+        if name is not None and name in titles:
             settings[key] = titles[name]
     if several:
         series = settings.setdefault("series_settings", {})
