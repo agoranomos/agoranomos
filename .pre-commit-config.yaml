@@ -50,7 +50,7 @@ repos:
   # hadolint for the Dockerfiles of the images that the stack builds (airflow/, ai/ and caddy/). The
   # package installs the binary of a release of hadolint and checks its SHA-256, so no Docker runs.
   - repo: https://github.com/AleksaC/hadolint-py
-    rev: v2.16.1
+    rev: v2.17.0
     hooks:
       - id: hadolint
 
