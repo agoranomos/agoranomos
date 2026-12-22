@@ -164,7 +164,7 @@ REMOVE_BROKEN_ROW = "DELETE FROM raw_demo_search.campaigns WHERE _dlt_id = 'stac
 BROKEN_TEST = "not_null_stg_demo_search__campaigns_observed_name"
 # The task that builds the staging view of that row, and runs the test that it breaks.
 STAGING_BUILD = "dbt.stg_demo_search__campaigns_model_build"
-# The lines in which Cosmos says how it parsed the dbt project (cosmos/dbt/graph.py, Cosmos 1.16.0),
+# The lines in which Cosmos says how it parsed the dbt project (cosmos/dbt/graph.py, Cosmos 1.16.1),
 # from the logs that the DAG processor writes for the file of the transform DAG, as JSON lines, into
 # dag_processor/<day>/<bundle>/ of the volume airflow-logs (Airflow 3.4.1); latest links to the
 # newest day. The DAG processor has no secret, and only these events are printed.
