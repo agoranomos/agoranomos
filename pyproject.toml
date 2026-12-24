@@ -12,7 +12,7 @@ dependencies = []
 dev = [
     "coverage==7.18.0",
     "mypy==2.5.0",
-    "prek==0.6.1",
+    "prek==0.6.2",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "pytest-xdist==3.9.0",
