@@ -26,7 +26,7 @@ In server mode, only the server of Metabase runs, over HTTPS. The server of dbt 
 3. Give each person who connects a Metabase account that is not an admin. An AI client works as the account that connects it, so an admin connects with a second account.
     1. In Metabase, an admin opens Admin > People and clicks Invite someone.
     2. agoranomos sets up no email server, so Metabase shows a temporary password, which the admin passes on.
-    3. To let a person build in the collection Workspace above the default level, the admin adds them to the group `agoranomos: Builders`.
+    3. To let a person build in the collection Workspace above the default level, the admin adds them to the group `agoranomos: Builders`. At the level `build-sql`, the admin adds a person who is also to write SQL on the marts to the group `agoranomos: SQL builders` ([Write SQL through Metabase](#write-sql-through-metabase)).
 
 ## Connect Claude Code
 
@@ -86,17 +86,30 @@ The consent page of Metabase lists the scopes that the client asks for, each of 
 | `answers` | Nothing. With `agent:content:write`, a client still copies saved questions into your own collection |
 | `explore` | `agent:content:write`, only if the client is to save questions in your own collection |
 | `build` | `agent:content:write` |
+| `build-sql` | `agent:content:write` and `agent:sql:run` |
 
-Always untick `agent:sql:run`, which this release does not use, and `agent:delivery:write`. `mb:full`, the whole REST API of Metabase, is not offered to a client that `./agoranomos ai connect` registered; never allow a client that asks for it.
+Below `build-sql`, untick `agent:sql:run`, and at every level untick `agent:delivery:write`. `mb:full`, the whole REST API of Metabase, is not offered to a client that `./agoranomos ai connect` registered; never allow a client that asks for it.
 
 A client asks first for the scopes that the MCP server of Metabase lists for itself, which are all five as of Metabase 0.64.12 (December 2026; from 0.64.3, [metabase/metabase#84066](https://github.com/metabase/metabase/pull/84066)). So clicking Authorize without unticking grants all five, up to the permissions of your account. A client that you authorized under Metabase 0.64.1 keeps the scopes that it got then, which were only those that are always granted unless you ticked more. When a call needs a scope that the client was not granted, as of December 2026 (Claude Code 2.1.236, Metabase 0.64.9.1):
 
 - **Claude Code** says that `agoranomos-metabase` needs additional permissions, names the scopes that it would ask for, and suggests `/mcp`. If the refused call was a save and your level saves, run `/mcp`, choose `agoranomos-metabase`, Re-authenticate, and leave `agent:content:write` ticked.
 - **The Claude apps** say that the connector requires additional permissions and that you reconnect it from its settings, which shows the consent page again.
 
-Until you do, the client keeps its scopes, and its other calls work. After a client tries SQL, both ask in the same way, as the call needs `agent:sql:run`. Do not grant it: no level of this release runs SQL that a client writes, and Metabase refuses it even with the scope.
+Until you do, the client keeps its scopes, and its other calls work. After a client tries SQL, both ask in the same way, as the call needs `agent:sql:run`. Grant it only if your account is at `build-sql`: below it, Metabase refuses the SQL that a client writes even with the scope.
 
 The permissions of your account are the limit, whatever you tick: a scope is a hint, and Metabase refuses a call beyond your permissions however the client asks. That is why an admin does not connect a client: an admin account has every permission.
+
+## Write SQL through Metabase
+
+At the level `build-sql`, a client writes SQL through the server of Metabase: its tool `execute_sql`, and SQL questions that it saves with `question_write`. As of Metabase 0.64.9.1 (December 2026), Metabase checks three things on each call ([ADR-0017](../adr/0017-set-ai-access-in-metabase-by-levels.md)):
+
+- the switch of the deployment, `METABASE_MCP_SQL`, which follows the level and is off below `build-sql`, so that no account writes SQL through a client then, admins included;
+- the scope `agent:sql:run`, which you leave ticked on the consent page;
+- the permission of native queries of your account on the warehouse, which the level gives the group `agoranomos: SQL builders`, or every account when the default level is `build-sql`.
+
+The SQL runs as the role `metabase_reader` of Metabase, which reads the views of `marts` and, in `ops`, the views and tables of the Ops collection, and no other schema: Metabase shows only `marts`, but a native query reads what its role reads. Its sessions start read-only, a statement stops after five minutes, and Metabase holds at most 20 connections to the warehouse ([Secrets](../reference/configuration.md#secrets)). A call returns at most 2,000 rows. The server of the warehouse, in local mode, reads the views of `marts` alone, as `ai_reader`, with a statement timeout of one minute.
+
+When the level goes below `build-sql`, the SQL questions that the members of the groups of the setup saved keep running, and `./agoranomos up` lists them by their IDs ([AI access in Metabase](../reference/configuration.md#ai-access-in-metabase)).
 
 ## Ask
 
