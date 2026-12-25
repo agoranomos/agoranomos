@@ -2957,7 +2957,7 @@ def test_every_test_that_blocks_carries_the_tag_critical_and_no_warning_does():
             assert (by_directory or tagged) is (not warns), (str(relative), name)
     # The tests of the base package, as of December 2026: a parser that found fewer would pass a
     # test that lost its tag.
-    assert counted == 473, counted
+    assert counted == 478, counted
     for path in sorted((DBT / "tests").glob("*.sql")):
         text = path.read_text(encoding="utf-8")
         tagged = "{{ config(tags=['critical']) }}" in text
@@ -4142,6 +4142,25 @@ def test_g2_compares_every_fact_with_staging_and_its_entities_with_their_dimensi
             assert "few_without_a_dimension" not in block, fact
     project = PROJECT_FILE.read_text(encoding="utf-8")
     assert "\n  dimensionless_share: 0.001\n" in project
+
+
+def test_each_fact_of_the_core_checks_that_its_table_is_partitioned():
+    # ADR-0038, ADR-0062: a test of each fact, in its task after the write, finds its table in
+    # pg_class with relkind p, as the migration made it, and fails the run otherwise: a table that
+    # dbt made itself, as a full refresh would, has no partitions.
+    test = (DBT / "tests" / "generic" / "partitioned.sql").read_text(encoding="utf-8")
+    assert "{% test partitioned(model) %}" in test
+    assert "c.relkind = 'p'" in test
+    assert "n.nspname = '{{ model.schema }}'" in test
+    assert "c.relname = '{{ model.identifier }}'" in test
+    text = (CORE / "_core__models.yml").read_text(encoding="utf-8")
+    described = blocks(text, 2)
+    item = "      - partitioned:\n          config:\n            tags: [critical]\n"
+    found = {name for name, block in described.items() if "      - partitioned:\n" in block}
+    assert found == {f"core_{fact}" for fact in fact_tables()}
+    for name in found:
+        assert item in described[name], name
+        assert described[name].count("- partitioned:") == 1, name
 
 
 def test_a_partial_day_is_a_day_of_the_campaigns_only_and_no_restatement():
