@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.8.0](https://github.com/agoranomos/agoranomos/compare/v0.7.0...v0.8.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* a deployment on v0.6.0 or older can no longer upgrade to this release directly; it upgrades to v0.7.0 first.
+
+### Features
+
+* **ai:** add the skill of installation ([#599](https://github.com/agoranomos/agoranomos/issues/599)) ([242b076](https://github.com/agoranomos/agoranomos/commit/242b076ec7d21f4d089505893bc8191aca8f2f71)), closes [#232](https://github.com/agoranomos/agoranomos/issues/232)
+* **ai:** add the tools list_metrics and stats_by ([#564](https://github.com/agoranomos/agoranomos/issues/564)) ([e813acb](https://github.com/agoranomos/agoranomos/commit/e813acb8d2f8ed4f70d61b454f9f4b0d2ca8ca88)), closes [#230](https://github.com/agoranomos/agoranomos/issues/230)
+* **backup:** keep the Metabase registry and roll back loads ([#562](https://github.com/agoranomos/agoranomos/issues/562)) ([c374c58](https://github.com/agoranomos/agoranomos/commit/c374c58f12183368e3651bacf42b852b5baa45a4)), closes [#538](https://github.com/agoranomos/agoranomos/issues/538)
+* **cli:** add --json output and exit codes ([#563](https://github.com/agoranomos/agoranomos/issues/563)) ([7002386](https://github.com/agoranomos/agoranomos/commit/70023869d91fa73790dbc37ddf6a1d4791d93f05))
+* **cli:** add the command update ([#568](https://github.com/agoranomos/agoranomos/issues/568)) ([5fc1055](https://github.com/agoranomos/agoranomos/commit/5fc10551cb64748b36c4e31812a424296c93f274)), closes [#504](https://github.com/agoranomos/agoranomos/issues/504)
+* **cli:** name the accounts in quarantine in status ([#597](https://github.com/agoranomos/agoranomos/issues/597)) ([d41a87d](https://github.com/agoranomos/agoranomos/commit/d41a87d296b59fc2ac3dab099c9da328282eee49)), closes [#591](https://github.com/agoranomos/agoranomos/issues/591)
+* **cli:** write the keys of Google Ads and GA4 into .env ([#598](https://github.com/agoranomos/agoranomos/issues/598)) ([a77bb7d](https://github.com/agoranomos/agoranomos/commit/a77bb7d028fd6af31cd319bcccddc44c45040515)), closes [#536](https://github.com/agoranomos/agoranomos/issues/536)
+* **marts:** add the view metric_definitions ([#552](https://github.com/agoranomos/agoranomos/issues/552)) ([5de7ce3](https://github.com/agoranomos/agoranomos/commit/5de7ce3b9002ae44174b2a60212eaac32fa5dd98)), closes [#229](https://github.com/agoranomos/agoranomos/issues/229)
+
+
+### Bug Fixes
+
+* **compose:** raise two memory limits by the formula ([#553](https://github.com/agoranomos/agoranomos/issues/553)) ([1c71d25](https://github.com/agoranomos/agoranomos/commit/1c71d2571250bc640946b65ed544aa83311d58c8))
+* **metabase:** record declared types as set ([#567](https://github.com/agoranomos/agoranomos/issues/567)) ([4049ce6](https://github.com/agoranomos/agoranomos/commit/4049ce60285fcf5c05c1b76d30a24e2b1af66a6e))
+
+
+### Documentation
+
+* **adr:** bring the sums of ADR-0039 up to date ([#555](https://github.com/agoranomos/agoranomos/issues/555)) ([e985acd](https://github.com/agoranomos/agoranomos/commit/e985acde095ba46ae3c6dee577966b4f8ab8b0f8))
+* **adr:** keep the container ai out of server mode ([#547](https://github.com/agoranomos/agoranomos/issues/547)) ([0ec5290](https://github.com/agoranomos/agoranomos/commit/0ec52901c51040d687ba4968d48bd2bb7883308e)), closes [#435](https://github.com/agoranomos/agoranomos/issues/435)
+* **adr:** record that ADR-0056 is built ([#554](https://github.com/agoranomos/agoranomos/issues/554)) ([afd4b5a](https://github.com/agoranomos/agoranomos/commit/afd4b5abe8f8b50552f830715eb1135375509070))
+* **adr:** record what the maintainer accepted ([#596](https://github.com/agoranomos/agoranomos/issues/596)) ([4cc3568](https://github.com/agoranomos/agoranomos/commit/4cc35682898f12b8624e059af71cd1741b26561a))
+* check the Metabase facts at v0.64.11.2 ([#589](https://github.com/agoranomos/agoranomos/issues/589)) ([20e5431](https://github.com/agoranomos/agoranomos/commit/20e5431f90d1a0c13a3fa0bf7012a782def030e7))
+* describe Cosmos 1.16.1, which the stack runs ([#612](https://github.com/agoranomos/agoranomos/issues/612)) ([3bae24a](https://github.com/agoranomos/agoranomos/commit/3bae24a4e0cfa93169762d972d173a2efe8e66ff))
+* name Metabase 0.64.12 in the script ([#600](https://github.com/agoranomos/agoranomos/issues/600)) ([489d58b](https://github.com/agoranomos/agoranomos/commit/489d58b5aaf652f84fdc211955f38a94a4d04294))
+* name Zensical 0.1.6 and Valkey 9.2.2 ([#546](https://github.com/agoranomos/agoranomos/issues/546)) ([3862517](https://github.com/agoranomos/agoranomos/commit/386251778f5276cf03c1fac79da3ac5e2c08530e))
+
+
+### Code Refactoring
+
+* drop the upgrades from v0.4 and v0.6 ([#551](https://github.com/agoranomos/agoranomos/issues/551)) ([d640efe](https://github.com/agoranomos/agoranomos/commit/d640efeed7e61bd16676f38d7a8e52bd25e23aec)), closes [#424](https://github.com/agoranomos/agoranomos/issues/424) [#503](https://github.com/agoranomos/agoranomos/issues/503)
+
 ## [0.7.0](https://github.com/agoranomos/agoranomos/compare/v0.6.0...v0.7.0) (2026-12-11)
 
 
