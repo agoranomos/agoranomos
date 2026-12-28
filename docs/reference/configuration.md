@@ -54,7 +54,7 @@ Caddy keeps its certificates in the Docker volume `caddy-data`, which backups le
 
 The level of AI access sets what AI clients may do in Metabase through its MCP server, and what every account may do in the Metabase UI as well ([ADR-0017](../adr/0017-set-ai-access-in-metabase-by-levels.md)). `./agoranomos ai` shows the four settings below, `./agoranomos ai set <level> [--default <level>]` writes them together, and `./agoranomos up` applies them ([Command line](command-line.md#ai)). Change them with the command rather than by hand. `./agoranomos preflight`, which `up` runs, stops in these cases and names the command that sets them right:
 
-- the level is not one that this release offers;
+- the level is not a level of AI access;
 - the default level is not a level from `answers` up, or is higher than the level;
 - the two switches do not follow the level.
 
@@ -64,7 +64,7 @@ A new installation gets the level `build` and the default level `explore`, from 
 
 | Setting | Default | What it does |
 |---|---|---|
-| `METABASE_AI_LEVEL` | `build` | The highest level of AI access that the deployment allows: `off`, `answers`, `explore`, `build` or `build-sql`, each of which adds to the one before it. At `off` the MCP server of Metabase is off. This release offers `off`, `answers`, `explore` and `build`; `build-sql` comes after the first release of the AI layer, and until then SQL from AI clients goes through MCP Toolbox ([The MCP servers of the warehouse and of Airflow](#the-mcp-servers-of-the-warehouse-and-of-airflow)). |
+| `METABASE_AI_LEVEL` | `build` | The highest level of AI access that the deployment allows: `off`, `answers`, `explore`, `build` or `build-sql`, each of which adds to the one before it. At `off` the MCP server of Metabase is off. This release offers all five. |
 | `METABASE_AI_DEFAULT_LEVEL` | `explore` | The level that every account gets, from `answers` up, and no higher than `METABASE_AI_LEVEL`. It is not used while the level is `off`. |
 | `METABASE_MCP` | `true` | Follows the level: `true` from `answers` up. Metabase gets it as `MB_MCP_ENABLED`, and as the master switch of its AI features, `MB_AI_FEATURES_ENABLED`, which the MCP server needs. |
 | `METABASE_MCP_SQL` | `false` | Follows the level: `true` only at `build-sql`. Metabase gets it as `MB_MCP_EXECUTE_SQL_ENABLED`, which turns on the SQL that a client writes. |
@@ -76,6 +76,9 @@ What each level may do:
 | `answers` | Runs the saved questions and dashboards of the collections that the account may view, and builds no new query | No access |
 | `explore` | Also builds new queries on the marts with the query builder, and saves them in the person's own collection | No access |
 | `build` | As `explore` | Curate: creates, changes and trashes questions, dashboards, metrics and documents there |
+| `build-sql` | Also writes native queries, SQL, on the warehouse, and saves them as SQL questions | As `build` |
+
+At `build-sql` a native query runs as the role `metabase_reader`, which reads the views of `marts` and, in `ops`, the views and tables of the Ops collection, and no other schema; Metabase shows only `marts`. Through an AI client, the SQL also needs the switch `METABASE_MCP_SQL` and the scope `agent:sql:run` ([Talk to your data](../how-to/talk-to-your-data.md#write-sql-through-metabase)).
 
 Above `off`, `metabase-init` sets these permissions on every start, with one line for each change:
 
@@ -83,7 +86,7 @@ Above `off`, `metabase-init` sets these permissions on every start, with one lin
     - Create queries on the warehouse, and at most that on every other database;
     - View on the root collection and on Reports, and at most View on every other collection;
     - on Workspace and its sub-collections, Curate from `build` up and No access below it.
-- **Groups of the setup.** Each level above the default, up to the level of the deployment, has a group: `agoranomos: Explorers`, `agoranomos: Builders`. An admin puts people into them in Metabase, and the setup never changes who is in a group. A group gets the permissions of its level, kept between the default and the level of the deployment when either changes: a group above the level gets the level, and one at or below the default gets the default.
+- **Groups of the setup.** Each level above the default, up to the level of the deployment, has a group: `agoranomos: Explorers`, `agoranomos: Builders`, `agoranomos: SQL builders`. An admin puts people into them in Metabase, and the setup never changes who is in a group. A group gets the permissions of its level, kept between the default and the level of the deployment when either changes: a group above the level gets the level, and one at or below the default gets the default.
 - **Workspace and Reports.** Two collections at the root: Workspace for shared drafts, and Reports for finished work, which everyone views and only admins curate. The setup finds them by their entity IDs, not by name, so you may rename or move them; one in the trash comes back.
 - **What stays.** A group that the deployment made itself keeps its permissions, apart from Curate on Reports, which only admins have. Personal collections keep theirs, and the content of the package stays view-only for everyone but admins ([The content of the package](#the-content-of-the-package)).
 
@@ -94,7 +97,7 @@ An AI client connects to the MCP server of Metabase with an OAuth client that `.
 Metabase OSS records which clients people authorized, but not the calls that the clients make. So, after the permissions, `metabase-init` looks on every start for what the levels do not keep, and `./agoranomos up` looks at the OAuth clients in the application database of Metabase. `up` shows each finding as a warning, which does not stop the start:
 
 - a subscription of a dashboard, or an alert on a question, that sends to an email address that no account of Metabase has, or to Slack or a webhook. The warning names the subscription or the alert by its ID, and an admin checks it in the menu of the dashboard or of the question;
-- SQL questions that members of the groups of the setup saved, which no level of this release writes and which keep running, by their IDs;
+- below `build-sql`, the SQL questions that members of the groups of the setup saved, which keep running, by their IDs;
 - above `off`, a group of the setup without members;
 - above `off`, an admin account that holds a token of an OAuth client, which has not expired: an AI client works as the account that connected it, so an admin connects with a second account that is not an admin;
 - above `off`, an account that holds a token with `mb:full`, the scope of the whole REST API of Metabase, which no client that `ai connect` registers gets. The warning names the client, and `./agoranomos ai revoke` cuts it off.

@@ -9,9 +9,10 @@ compares the lists of the two.
 Above off, metabase-init also sets the permissions of the levels on every start with apply(), and
 prints one line for each change:
 
-- All Users, the floor of every account, gets the default level: Create queries on the marts, at
-  most that on every other database, View on the root collection, at most View on every other
-  collection, and on Workspace Curate from build up and No access below it.
+- All Users, the floor of every account, gets the default level: Create queries on the marts,
+  with native queries at build-sql, at most that on every other database, View on the root
+  collection, at most View on every other collection, and on Workspace Curate from build up and
+  No access below it.
 - Each level above the default, up to the ceiling, has a group of the setup, such as
   "agoranomos: Builders", which an admin puts people into. A group gets the permissions of its
   level, kept between the default and the ceiling when they change.
@@ -33,9 +34,9 @@ from metadata import shown
 
 # The levels, from the lowest. Each adds to the one before it.
 LEVELS = ("off", "answers", "explore", "build", "build-sql")
-# The levels that this release offers: build-sql comes after the first release of the AI layer,
-# and until then SQL from AI clients goes through MCP Toolbox, as the role ai_reader.
-OFFERED = ("off", "answers", "explore", "build")
+# The levels that this release offers: all of them, build-sql since #433. A level that a
+# release does not offer yet stays out of this list, and the checks refuse it.
+OFFERED = ("off", "answers", "explore", "build", "build-sql")
 
 # The settings in .env, with the defaults that compose.yaml gives a setting that is not set.
 DEFAULTS = {
@@ -64,6 +65,9 @@ COLLECTION_ORDER = ("none", "read", "write")
 COLLECTION_WORDS = {"none": "no access", "read": "view", "write": "curate"}
 # The level from which a group curates Workspace.
 CURATES_WORKSPACE = "build"
+# The level at which a client writes SQL: native queries on the marts, and the switch
+# METABASE_MCP_SQL, which Metabase gets as MB_MCP_EXECUTE_SQL_ENABLED.
+SQL_LEVEL = "build-sql"
 
 # The groups of the setup, by their level. answers has none: it is the lowest default.
 GROUPS = {
@@ -103,17 +107,7 @@ def rank(level: str) -> int:
 def switches(level: str) -> tuple[str, str]:
     """METABASE_MCP and METABASE_MCP_SQL as .env holds them for a level: the MCP server is on from
     answers up, and the SQL that a client writes only at build-sql."""
-    return ("false" if level == "off" else "true", "true" if level == "build-sql" else "false")
-
-
-def not_offered_reason(level: str) -> str:
-    """Why this release does not offer a level, as ./agoranomos says it."""
-    if level == "build-sql":
-        return (
-            "It comes after the first release of the AI layer, and until then SQL from AI clients"
-            " goes through MCP Toolbox, ./agoranomos mcp warehouse (ADR-0017)"
-        )
-    return "This release does not offer it yet (ADR-0017)"
+    return ("false" if level == "off" else "true", "true" if level == SQL_LEVEL else "false")
 
 
 def problem(env: Mapping[str, str]) -> str | None:
@@ -131,8 +125,8 @@ def problem(env: Mapping[str, str]) -> str | None:
         )
     if level not in OFFERED:
         return (
-            f"METABASE_AI_LEVEL={level} in .env is a level that this release does not offer. "
-            f"{not_offered_reason(level)}. Run ./agoranomos ai set with one of {offered}"
+            f"METABASE_AI_LEVEL={level} in .env is a level that this release does not offer yet "
+            f"(ADR-0017). Run ./agoranomos ai set with one of {offered}"
         )
     if default not in LEVELS or default == "off":
         return (
@@ -518,9 +512,10 @@ def outside(recipients: list[Any], emails: frozenset[str]) -> int:
 def warnings(metabase: Any, registry: content.Registry, env: Mapping[str, str]) -> list[str]:
     """The lines of the warnings of a start: subscriptions and alerts that send to people who are
     not users of Metabase, or to Slack or a webhook; SQL questions that members of the groups of
-    the setup saved, as the releases offer no level with SQL; and, above off, groups of the setup
-    without members."""
+    the setup saved, once the level is below build-sql, which they keep running; and, above off,
+    groups of the setup without members."""
     lines = []
+    level = settings(env)["METABASE_AI_LEVEL"]
     users = content.items_in(metabase.call("GET", "/api/user", missing_ok=True) or [])
     emails = frozenset(str(u.get("email", "")).casefold() for u in users)
     for pulse in metabase.call("GET", "/api/pulse", missing_ok=True) or []:
@@ -561,7 +556,8 @@ def warnings(metabase: Any, registry: content.Registry, env: Mapping[str, str]) 
             )
     groups = setup_groups(metabase, registry)
     members: set[int] = set()
-    for group in groups:
+    # At build-sql the members write SQL, so their SQL questions are no finding.
+    for group in groups if rank(level) < rank(SQL_LEVEL) else ():
         detail = metabase.call("GET", f"/api/permissions/group/{group['id']}", missing_ok=True)
         members |= {m["user_id"] for m in (detail or {}).get("members") or [] if "user_id" in m}
     if members:
@@ -581,10 +577,10 @@ def warnings(metabase: Any, registry: content.Registry, env: Mapping[str, str]) 
             more = f" and {len(questions) - 10} more" if len(questions) > 10 else ""
             lines.append(
                 f"members of the groups of the setup saved "
-                f"{content.counted(len(questions), 'SQL question')}, which no level of this "
-                f"release writes and which keep running: {shown_ids}{more}"
+                f"{content.counted(len(questions), 'SQL question')}, still running at the level "
+                f"{level}, which writes no SQL: {shown_ids}{more}"
             )
-    if settings(env)["METABASE_AI_LEVEL"] != "off":
+    if level != "off":
         for group in groups:
             if not group.get("member_count"):
                 lines.append(

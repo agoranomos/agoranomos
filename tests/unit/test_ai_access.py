@@ -88,8 +88,7 @@ def test_empty_or_missing_settings_have_their_defaults():
     ("changes", "words"),
     [
         ({"METABASE_AI_LEVEL": "everything"}, "is not a level of AI access in Metabase"),
-        ({"METABASE_AI_LEVEL": "build-sql"}, "a level that this release does not offer"),
-        ({"METABASE_AI_LEVEL": "build-sql"}, "SQL from AI clients goes through MCP Toolbox"),
+        ({"METABASE_AI_LEVEL": "build-sql"}, "do not follow METABASE_AI_LEVEL=build-sql"),
         ({"METABASE_AI_LEVEL": "build"}, "do not follow METABASE_AI_LEVEL=build"),
         ({"METABASE_AI_DEFAULT_LEVEL": "off"}, "not a level that every account can get"),
         ({"METABASE_AI_DEFAULT_LEVEL": "most"}, "not a level that every account can get"),
@@ -103,6 +102,22 @@ def test_a_problem_names_the_setting_and_the_command(changes, words):
     assert message is not None
     assert words in message
     assert "./agoranomos ai set" in message
+
+
+def test_build_sql_is_offered_with_both_switches_on():
+    # A level that a release does not offer yet stays out of OFFERED; build-sql is in it.
+    assert ai_access.OFFERED == ai_access.LEVELS
+    settings = {**FRESH, "METABASE_AI_LEVEL": "build-sql", "METABASE_MCP": "true"}
+    assert ai_access.problem({**settings, "METABASE_MCP_SQL": "true"}) is None
+    for default in ("answers", "explore", "build", "build-sql"):
+        env = {**settings, "METABASE_MCP_SQL": "true", "METABASE_AI_DEFAULT_LEVEL": default}
+        assert ai_access.problem(env) is None
+    # The SQL of a client is on only at build-sql.
+    message = ai_access.problem(
+        {**FRESH, "METABASE_AI_LEVEL": "build", "METABASE_MCP": "true", "METABASE_MCP_SQL": "true"}
+    )
+    assert message is not None
+    assert "do not follow METABASE_AI_LEVEL=build" in message
 
 
 def test_a_default_higher_than_the_level_is_a_problem():
@@ -126,13 +141,14 @@ def test_metabase_init_stops_on_a_problem_before_it_reaches_metabase(capsys):
 
 WAREHOUSE, OTHER = "1", "2"
 DATABASES = {WAREHOUSE: "agoranomos warehouse", OTHER: "Other database"}
-ALL_USERS, ADMINS, BUILDERS, EXPLORERS, MARKETING = "1", "2", "5", "6", "7"
+ALL_USERS, ADMINS, BUILDERS, EXPLORERS, MARKETING, SQL_BUILDERS = "1", "2", "5", "6", "7", "8"
 NAMES = {
     ALL_USERS: "All Users",
     ADMINS: "Administrators",
     BUILDERS: "agoranomos: Builders",
     EXPLORERS: "agoranomos: Explorers",
     MARKETING: "Marketing",
+    SQL_BUILDERS: "agoranomos: SQL builders",
 }
 
 
@@ -204,6 +220,55 @@ def test_a_group_of_the_setup_gets_its_level_on_the_warehouse_and_the_default_el
     )
     assert changes == {
         BUILDERS: {
+            WAREHOUSE: {"create-queries": "query-builder"},
+            OTHER: {"create-queries": "query-builder"},
+        }
+    }
+
+
+def test_the_group_of_build_sql_gets_native_queries_on_the_warehouse_only():
+    # Native queries on the marts for the group of the level, and at most the default elsewhere;
+    # the group of build keeps the query builder, and gets no more on another database.
+    graph = {
+        SQL_BUILDERS: {
+            WAREHOUSE: {"create-queries": "query-builder"},
+            OTHER: {"create-queries": "query-builder-and-native"},
+        },
+        BUILDERS: {WAREHOUSE: {"create-queries": "query-builder"}},
+    }
+    changes, lines = ai_access.data_plan(
+        graph,
+        {SQL_BUILDERS: "build-sql", BUILDERS: "build"},
+        DATABASES,
+        WAREHOUSE,
+        "explore",
+        NAMES,
+    )
+    assert changes == {
+        SQL_BUILDERS: {
+            WAREHOUSE: {"create-queries": "query-builder-and-native"},
+            OTHER: {"create-queries": "query-builder"},
+        },
+    }
+    assert lines == [
+        'set: group "agoranomos: SQL builders" on database "agoranomos warehouse": create queries '
+        "query builder only -> query builder and native",
+        'set: group "agoranomos: SQL builders" on database "Other database": create queries query '
+        "builder and native -> query builder only",
+    ]
+
+
+def test_all_users_get_native_queries_on_the_warehouse_only_at_the_default_build_sql():
+    graph = {ALL_USERS: {OTHER: {"create-queries": "query-builder-and-native"}}}
+    changes, _ = ai_access.data_plan(
+        graph, {ALL_USERS: "build-sql"}, DATABASES, WAREHOUSE, "build-sql", NAMES
+    )
+    assert changes == {ALL_USERS: {WAREHOUSE: {"create-queries": "query-builder-and-native"}}}
+    changes, _ = ai_access.data_plan(
+        graph, {ALL_USERS: "build"}, DATABASES, WAREHOUSE, "build", NAMES
+    )
+    assert changes == {
+        ALL_USERS: {
             WAREHOUSE: {"create-queries": "query-builder"},
             OTHER: {"create-queries": "query-builder"},
         }
@@ -653,9 +718,27 @@ def test_a_start_warns_about_sql_questions_of_members_but_not_those_of_the_packa
     ]
     lines = warned({("GET", "/api/card?f=all"): cards}, store=store)
     assert lines == [
-        "members of the groups of the setup saved 1 SQL question, which no level of this release "
-        "writes and which keep running: 30"
+        "members of the groups of the setup saved 1 SQL question, still running at the level "
+        "build, which writes no SQL: 30"
     ]
+    # At off too, as no level below build-sql writes SQL.
+    assert warned({("GET", "/api/card?f=all"): cards}, env=FRESH, store=store) == [
+        "members of the groups of the setup saved 1 SQL question, still running at the level "
+        "off, which writes no SQL: 30"
+    ]
+
+
+def test_a_start_at_build_sql_does_not_warn_about_sql_questions(tmp_path):
+    # At build-sql the members of the groups of the setup write SQL.
+    cards = [{"id": 30, "query_type": "native", "creator_id": 3, "entity_id": "q" * 21}]
+    env = {
+        **FRESH,
+        "METABASE_AI_LEVEL": "build-sql",
+        "METABASE_MCP": "true",
+        "METABASE_MCP_SQL": "true",
+    }
+    lines = warned({("GET", "/api/card?f=all"): cards}, env=env, store=builders_store(tmp_path))
+    assert lines == []
 
 
 def test_a_start_warns_about_a_group_of_the_setup_without_members_above_off(tmp_path):

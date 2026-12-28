@@ -126,7 +126,7 @@ When the settings do not agree, it shows them, then exits with 1 and prints the 
 - one higher than the new level comes down to it, and `ai set` says so;
 - a value that is not a level becomes `explore`, or the new level when that is not `off`.
 
-It refuses a word that is not a level, and a level that this release does not offer, and says why: this release offers `off`, `answers`, `explore` and `build`. It writes a line only when its value changes.
+It refuses a word that is not a level, and names the levels; this release offers all five. It writes a line only when its value changes.
 `ai set off` also deletes every OAuth client of the MCP server of Metabase, with its tokens, while the stack runs, and says how many; otherwise the next `up` deletes them ([ADR-0031](../adr/0031-register-and-revoke-the-oauth-clients-of-metabase-with-the-script.md)).
 
 `./agoranomos ai connect <client>` registers an OAuth client of the MCP server of Metabase, at `answers` and above, while Metabase runs. `metabase-init` registers it in a container of its own, through the network of the stack, since the proxy of server mode closes registration to the internet. It is a public client, with PKCE and no secret, which Metabase never grants `mb:full`, the scope of its whole REST API. The command prints the client ID and how to connect, and never the registration access token that Metabase returns:
