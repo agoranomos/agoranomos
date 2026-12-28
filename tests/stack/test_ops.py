@@ -100,6 +100,27 @@ def test_the_keys_of_ops_pass_their_tests_as_warnings(env, transform_run):
     assert {(severity, status) for *_, severity, status in found} == {("warn", "pass")}, found
 
 
+def test_each_fact_of_the_core_passes_its_test_of_partitions(env, transform_run):
+    # ADR-0038, ADR-0062: the task of each fact checks, after the write, that its table is still
+    # the partitioned one of the migration, with an error that would stop the acceptance.
+    run_id = transform_run["dag_run_id"].replace("'", "''")
+    text = warehouse_output(
+        env,
+        "SELECT model_name || '|' || severity || '|' || status FROM ops.ops_transform_tests "  # noqa: S608 (an ID of Airflow, quoted)
+        f"WHERE airflow_run_id = '{run_id}' AND test_type = 'partitioned'",
+    )
+    found = sorted(tuple(line.split("|")) for line in text.splitlines())
+    facts = [
+        "ad_conversions_campaign_daily",
+        "ad_stats_ad_daily",
+        "ad_stats_ad_group_daily",
+        "ad_stats_campaign_daily",
+        "web_sessions_daily",
+    ]
+    assert sorted(model.removeprefix("core_") for model, *_ in found) == facts, found
+    assert {(severity, status) for _, severity, status in found} == {("error", "pass")}, found
+
+
 def test_the_tests_record_no_row_that_they_found(env, transform_run):
     # test_sample_row_count is 0 in dbt_project.yml: a result is a status and a number of rows.
     assert int(warehouse_output(env, "SELECT count(*) FROM ops.test_result_rows")) == 0
