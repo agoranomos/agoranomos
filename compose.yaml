@@ -609,7 +609,7 @@ services:
         condition: service_completed_successfully
 
   metabase:
-    image: metabase/metabase:v0.64.12@sha256:787c5019983e24fb587147998db3c121009741bca8a82bc6400639ceb76656bb
+    image: metabase/metabase:v0.64.15@sha256:c4e58a011d3e34c187b8495da907c23d412a095f37f3c6c707f235a0c7eb1713
     profiles: [core]
     restart: unless-stopped
     # The user that the entrypoint of the image would create and switch to, from the first process,
